@@ -1,0 +1,30 @@
+"""Application settings, read from environment variables / a .env file (12-factor style)."""
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+DEFAULT_SECRET = "change-me-in-.env"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "PriceHawk"
+    version: str = "2.0.0"
+    environment: str = "development"
+    log_level: str = "INFO"
+    database_url: str = "sqlite:///./pricehawk.db"
+    secret_key: str = DEFAULT_SECRET
+    cors_origins: list[str] = []
+
+    scheduler_enabled: bool = True
+    scheduler_tick_seconds: float = 5.0
+
+    http_timeout_seconds: float = 5.0
+    webhook_max_attempts: int = 3
+    webhook_backoff_seconds: float = 0.5
+    webhook_breaker_threshold: int = 5
+    webhook_breaker_cooldown_seconds: float = 60.0
+
+    rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = 600
+    max_import_rows: int = 10000

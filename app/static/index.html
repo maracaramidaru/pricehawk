@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PriceHawk</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1b2330; --muted:#697486; --line:#e2e6ee; --accent:#2563eb; --accent-text:#fff;
+          --down:#15803d; --down-bg:#e5f6ea; --up:#b91c1c; --up-bg:#fdeaea; --flat:#4b5563; --flat-bg:#eceff3;
+          --warn:#92400e; --warn-bg:#fdf3dc; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1319; --card:#171d26; --text:#e8edf3; --muted:#93a0b2; --line:#263040;
+          --accent:#5b8def; --accent-text:#0b1220; --down:#4ade80; --down-bg:#12301f; --up:#f87171; --up-bg:#3a1717;
+          --flat:#b4bfcd; --flat-bg:#212a37; --warn:#fbbf24; --warn-bg:#36290f; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:920px; margin:0 auto; padding:20px 16px 56px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  h1 { margin:0; font-size:26px; }
+  .sub { color:var(--muted); font-size:14px; margin:2px 0 16px; }
+  .pill { font-size:13px; padding:3px 10px; border-radius:999px; background:var(--flat-bg); color:var(--flat); }
+  .pill.live { background:var(--down-bg); color:var(--down); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  input, select { font:inherit; padding:9px 11px; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:9px; min-width:0; }
+  input:focus, select:focus { outline:2px solid var(--accent); border-color:transparent; }
+  button { font:inherit; cursor:pointer; padding:8px 13px; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:9px; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.55; cursor:default; }
+  button.primary { background:var(--accent); color:var(--accent-text); border-color:var(--accent); font-weight:600; }
+  button.small { padding:5px 10px; font-size:13px; }
+  button.danger:hover:not(:disabled) { border-color:var(--up); color:var(--up); }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:14px; }
+  .panel h2 { margin:0 0 10px; font-size:15px; }
+  .hint { color:var(--muted); font-size:13px; }
+  #toasts { position:fixed; right:14px; bottom:14px; display:grid; gap:8px; max-width:340px; z-index:10; }
+  .toast { padding:10px 14px; border-radius:10px; font-size:14px; box-shadow:0 4px 18px rgba(0,0,0,.2); background:var(--flat-bg); color:var(--text); }
+  .toast.ok { background:var(--down-bg); color:var(--down); } .toast.error { background:var(--up-bg); color:var(--up); }
+  .toast.alert { background:var(--warn-bg); color:var(--warn); font-weight:600; }
+  #list { display:grid; gap:12px; }
+  .empty { text-align:center; color:var(--muted); padding:36px 12px; border:1px dashed var(--line); border-radius:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; transition:box-shadow .4s; }
+  .card.flash { box-shadow:0 0 0 2px var(--accent); }
+  .top { display:flex; justify-content:space-between; gap:14px; align-items:flex-start; }
+  .name { font-weight:600; color:var(--text); text-decoration:none; overflow-wrap:anywhere; }
+  a.name:hover { color:var(--accent); text-decoration:underline; }
+  .src { margin-left:6px; font-size:12px; font-weight:500; color:var(--muted); }
+  .price { font-size:24px; font-weight:700; white-space:nowrap; text-align:right; }
+  .price.none { font-size:14px; font-weight:500; color:var(--muted); }
+  .mid { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:8px; flex-wrap:wrap; }
+  .badges { display:flex; gap:6px; flex-wrap:wrap; }
+  .badge { padding:3px 10px; border-radius:999px; font-size:13px; font-weight:600; }
+  .badge.down { background:var(--down-bg); color:var(--down); } .badge.up { background:var(--up-bg); color:var(--up); }
+  .badge.same, .badge.new, .badge.none { background:var(--flat-bg); color:var(--flat); } .badge.low, .badge.met { background:var(--warn-bg); color:var(--warn); }
+  svg.spark { width:130px; height:34px; } svg.spark polyline { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+  .meta { margin-top:8px; font-size:13px; color:var(--muted); display:flex; gap:4px 16px; flex-wrap:wrap; }
+  .rules { margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; }
+  .rule { font-size:13px; padding:2px 4px 2px 10px; border-radius:999px; background:var(--flat-bg); display:inline-flex; gap:4px; align-items:center; }
+  .rule.met { background:var(--warn-bg); color:var(--warn); } .rule button { border:0; background:none; padding:0 6px; color:inherit; font-size:15px; }
+  .actions { margin-top:10px; display:flex; gap:6px 8px; flex-wrap:wrap; align-items:center; }
+  .actions input[type=number] { width:110px; padding:5px 8px; font-size:14px; } .actions select { padding:5px 6px; font-size:13px; }
+  .grow { flex:1; }
+  .history { margin-top:10px; border-top:1px solid var(--line); padding-top:8px; font-size:14px; }
+  .history .h { display:flex; justify-content:space-between; padding:2px 0; } .history .h span:first-child { color:var(--muted); }
+  .g { color:var(--down); } .r { color:var(--up); }
+  [hidden] { display:none !important; }
+  footer { margin-top:26px; text-align:center; color:var(--muted); font-size:13px; } footer a { color:inherit; }
+  @media (max-width:560px) { .top { flex-direction:column; gap:4px; } .price { text-align:left; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>PriceHawk</h1>
+    <div class="row"><span class="pill" id="live">○ deconectat</span><button class="small" id="key-btn">🔑 Cheie API</button></div>
+  </header>
+  <p class="sub">Urmărește prețuri, primești alerte când trec de un prag și vezi modificările live.</p>
+
+  <section class="panel" id="key-panel" hidden>
+    <h2>Cheie API</h2>
+    <p class="hint" id="key-info"></p>
+    <div class="row">
+      <button class="primary small" id="key-create">Creează cheia mea</button>
+      <input type="password" id="key-input" placeholder="sau lipește o cheie existentă (phk_...)" size="34" autocomplete="off">
+      <button class="small" id="key-save">Salvează</button>
+      <button class="small danger" id="key-clear" hidden>Șterge din browser</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Adaugă ceva de urmărit</h2>
+    <form id="add-form" class="row">
+      <input id="f-name" placeholder="Nume (ex. Laptop, EUR/RON)" required maxlength="120" size="26">
+      <select id="f-source">
+        <option value="manual">Manual (îți notezi tu prețul)</option>
+        <option value="simulator">Simulat (se actualizează singur)</option>
+      </select>
+      <select id="f-currency"><option>RON</option><option>EUR</option><option>USD</option><option>GBP</option></select>
+      <span id="f-manual" class="row">
+        <input id="f-price" type="number" step="any" min="0" placeholder="preț actual" style="width:120px">
+        <input id="f-url" type="url" placeholder="link (opțional)" size="22">
+      </span>
+      <span id="f-sim" class="row" hidden>
+        <input id="f-start" type="number" step="any" min="0.01" value="100" style="width:90px" title="preț de start">
+        <input id="f-vol" type="number" step="any" min="0.01" max="50" value="1" style="width:80px" title="volatilitate % pe pas">
+        <input id="f-refresh" type="number" min="1" max="86400" value="30" style="width:80px" title="secunde între actualizări">
+      </span>
+      <button class="primary" type="submit" id="add-btn">Adaugă</button>
+    </form>
+    <p class="hint" id="f-hint">Manual: tu scrii prețul când te uiți pe site; aplicația păstrează istoricul și te anunță de scăderi sau creșteri.</p>
+  </section>
+
+  <div id="list"></div>
+  <footer><a href="/docs">Documentația API</a> · <a href="/metrics">metrici</a> · <a href="/health">stare</a></footer>
+</div>
+<div id="toasts"></div>
+
+<script>
+const API = "/api/v1";
+const KEY_NAME = "pricehawk_api_key";
+const $ = (selector) => document.querySelector(selector);
+const cards = new Map();
+const open = new Set();
+const sparkCache = {};
+let rulesByAsset = {};
+
+function el(tag, className, text) { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = text; return n; }
+function fmt(value, digits) { return new Intl.NumberFormat("ro-RO", { minimumFractionDigits: 2, maximumFractionDigits: digits ?? (Math.abs(value) < 10 ? 4 : 2) }).format(value); }
+function money(value, currency) { return `${fmt(value)} ${currency}`; }
+function parseUtc(iso) { return iso ? new Date(/Z$|[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z") : null; }
+function ago(iso) {
+  const d = parseUtc(iso); if (!d) return "niciodată";
+  const s = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
+  if (s < 5) return "chiar acum"; if (s < 60) return `acum ${s} s`;
+  const m = Math.round(s / 60); if (m < 60) return `acum ${m} min`;
+  const h = Math.round(m / 60); if (h < 48) return `acum ${h} h`;
+  return `acum ${Math.round(h / 24)} zile`;
+}
+function toast(text, kind = "info", ms = 5000) {
+  const t = el("div", "toast " + kind, text); $("#toasts").append(t); setTimeout(() => t.remove(), ms);
+}
+const keyStore = { get: () => localStorage.getItem(KEY_NAME), set: (v) => localStorage.setItem(KEY_NAME, v), clear: () => localStorage.removeItem(KEY_NAME) };
+
+async function http(path, { method = "GET", body, auth = false, headers = {}, text = false } = {}) {
+  const h = { ...headers };
+  if (body !== undefined && !h["Content-Type"]) h["Content-Type"] = "application/json";
+  if (auth) {
+    const key = keyStore.get();
+    if (!key) { showKeyPanel("Pentru a modifica date ai nevoie de o cheie API."); throw new Error("Lipsește cheia API."); }
+    h["X-API-Key"] = key;
+  }
+  const response = await fetch(API + path, { method, headers: h, body: body === undefined ? undefined : (typeof body === "string" ? body : JSON.stringify(body)) });
+  if (response.status === 204) return null;
+  let data = null;
+  try { data = text ? await response.text() : await response.json(); } catch (e) { }
+  if (!response.ok) {
+    if (response.status === 401 && auth) showKeyPanel("Cheia API lipsește sau nu e validă.");
+    const first = data && data.errors && data.errors[0];
+    throw new Error((data && data.detail ? data.detail : `Eroare ${response.status}`) + (first ? ` (${first.loc.slice(1).join(".")}: ${first.msg})` : ""));
+  }
+  return data;
+}
+
+function showKeyPanel(message) {
+  $("#key-panel").hidden = false;
+  $("#key-info").textContent = message || (keyStore.get() ? "Cheia ta este salvată în acest browser." : "Nu ai o cheie salvată.");
+  $("#key-clear").hidden = !keyStore.get();
+}
+$("#key-btn").addEventListener("click", () => { const p = $("#key-panel"); if (p.hidden) showKeyPanel(); else p.hidden = true; });
+$("#key-create").addEventListener("click", async () => {
+  try {
+    const r = await fetch("/auth/keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "browser" }) });
+    const data = await r.json();
+    if (!r.ok) { showKeyPanel(r.status === 401 ? "Există deja o cheie. Lipește-o mai jos sau generează una din terminal: python -m app.cli create-key" : (data.detail || "Eroare")); return; }
+    keyStore.set(data.key); showKeyPanel("Cheie creată și salvată în browser. Păstreaz-o: nu se mai afișează."); toast("Cheie API creată", "ok");
+  } catch (e) { toast(e.message, "error"); }
+});
+$("#key-save").addEventListener("click", () => {
+  const v = $("#key-input").value.trim(); if (!v) return;
+  keyStore.set(v); $("#key-input").value = ""; showKeyPanel("Cheie salvată în acest browser."); toast("Cheie salvată", "ok");
+});
+$("#key-clear").addEventListener("click", () => { keyStore.clear(); showKeyPanel("Cheia a fost ștearsă din acest browser."); });
+
+$("#f-source").addEventListener("change", () => {
+  const sim = $("#f-source").value === "simulator";
+  $("#f-manual").hidden = sim; $("#f-sim").hidden = !sim;
+  $("#f-hint").textContent = sim
+    ? "Simulat: un model de piață intern generează un preț nou la fiecare interval (preț de start · volatilitate % · secunde). Nu sunt date reale."
+    : "Manual: tu scrii prețul când te uiți pe site; aplicația păstrează istoricul și te anunță de scăderi sau creșteri.";
+});
+$("#add-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const sim = $("#f-source").value === "simulator";
+  const body = { name: $("#f-name").value.trim(), source: sim ? "simulator" : "manual", quote_currency: $("#f-currency").value };
+  if (sim) {
+    body.source_ref = `${parseFloat($("#f-start").value)}@${(parseFloat($("#f-vol").value) / 100).toFixed(4).replace(/0+$/, "")}`;
+    body.refresh_seconds = parseInt($("#f-refresh").value, 10);
+  } else {
+    if ($("#f-price").value) body.initial_price = parseFloat($("#f-price").value);
+    if ($("#f-url").value.trim()) body.url = $("#f-url").value.trim();
+  }
+  $("#add-btn").disabled = true;
+  try {
+    await http("/assets", { method: "POST", body, auth: true });
+    $("#add-form").reset(); $("#f-source").dispatchEvent(new Event("change"));
+    toast("Adăugat", "ok"); await load();
+  } catch (e) { toast(e.message, "error"); } finally { $("#add-btn").disabled = false; }
+});
+
+function sparkline(svg, points) {
+  svg.replaceChildren();
+  if (points.length < 2) return;
+  const min = Math.min(...points), max = Math.max(...points), span = max - min || 1;
+  const coords = points.map((p, i) => `${(i / (points.length - 1) * 128 + 1).toFixed(1)},${(32 - (p - min) / span * 30).toFixed(1)}`).join(" ");
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+  line.setAttribute("points", coords);
+  line.setAttribute("stroke", points[points.length - 1] >= points[0] ? "var(--down)" : "var(--up)");
+  svg.append(line);
+}
+
+function createCard(item) {
+  const card = el("div", "card"), refs = { id: item.id };
+  const top = el("div", "top");
+  refs.name = el("span", "name"); refs.src = el("span", "src");
+  const nameWrap = el("div"); nameWrap.append(refs.name, refs.src);
+  refs.price = el("div", "price");
+  top.append(nameWrap, refs.price);
+  const mid = el("div", "mid"); refs.badges = el("div", "badges");
+  refs.spark = document.createElementNS("http://www.w3.org/2000/svg", "svg"); refs.spark.setAttribute("class", "spark");
+  refs.spark.setAttribute("viewBox", "0 0 130 34"); mid.append(refs.badges, refs.spark);
+  refs.meta = el("div", "meta"); refs.rules = el("div", "rules");
+
+  const actions = el("div", "actions");
+  refs.priceInput = el("input"); refs.priceInput.type = "number"; refs.priceInput.step = "any"; refs.priceInput.min = "0"; refs.priceInput.placeholder = "preț nou";
+  refs.priceBtn = el("button", "small primary", "Salvează preț");
+  refs.dir = el("select"); refs.dir.append(new Option("alertă sub", "below"), new Option("alertă peste", "above"));
+  refs.thr = el("input"); refs.thr.type = "number"; refs.thr.step = "any"; refs.thr.min = "0"; refs.thr.placeholder = "prag";
+  refs.alertBtn = el("button", "small", "+ Alertă");
+  refs.histBtn = el("button", "small", "Istoric"); refs.csvBtn = el("button", "small", "CSV"); refs.delBtn = el("button", "small danger", "Șterge");
+  actions.append(refs.priceInput, refs.priceBtn, el("span", "grow"), refs.dir, refs.thr, refs.alertBtn, refs.histBtn, refs.csvBtn, refs.delBtn);
+  refs.history = el("div", "history"); refs.history.hidden = true;
+  card.append(top, mid, refs.meta, refs.rules, actions, refs.history);
+
+  refs.priceBtn.addEventListener("click", async () => {
+    const value = parseFloat(refs.priceInput.value);
+    if (!(value > 0)) { toast("Introdu un preț mai mare ca 0.", "error"); return; }
+    refs.priceBtn.disabled = true;
+    try {
+      const key = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+      const r = await http(`/assets/${refs.id}/prices`, { method: "POST", body: { price: value }, auth: true, headers: { "Idempotency-Key": key } });
+      refs.priceInput.value = "";
+      toast(r.change === null ? "Primul preț a fost salvat." : `Salvat: ${r.change >= 0 ? "▲ +" : "▼ "}${fmt(r.change)} (${fmt(r.change_percent, 2)}%)`, "ok");
+      await load();
+    } catch (e) { toast(e.message, "error"); } finally { refs.priceBtn.disabled = false; }
+  });
+  refs.alertBtn.addEventListener("click", async () => {
+    const threshold = parseFloat(refs.thr.value);
+    if (!(threshold > 0)) { toast("Introdu un prag mai mare ca 0.", "error"); return; }
+    try { await http("/alerts", { method: "POST", body: { asset_id: refs.id, direction: refs.dir.value, threshold }, auth: true }); refs.thr.value = ""; toast("Alertă creată", "ok"); await load(); }
+    catch (e) { toast(e.message, "error"); }
+  });
+  refs.histBtn.addEventListener("click", async () => {
+    refs.history.hidden = !refs.history.hidden;
+    if (refs.history.hidden) open.delete(refs.id); else { open.add(refs.id); await fillHistory(refs); }
+  });
+  refs.csvBtn.addEventListener("click", async () => {
+    try {
+      const csv = await http(`/assets/${refs.id}/prices`, { headers: { Accept: "text/csv" }, text: true });
+      const a = el("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `pricehawk-${refs.id}.csv`; a.click();
+    } catch (e) { toast(e.message, "error"); }
+  });
+  refs.delBtn.addEventListener("click", async () => {
+    if (!confirm(`Ștergi „${refs.name.textContent}" și tot istoricul lui?`)) return;
+    try { await http(`/assets/${refs.id}`, { method: "DELETE", auth: true }); open.delete(refs.id); toast("Șters", "info"); await load(); }
+    catch (e) { toast(e.message, "error"); }
+  });
+  return { el: card, refs };
+}
+
+async function fillHistory(refs) {
+  refs.history.textContent = "Se încarcă...";
+  try {
+    const page = await http(`/assets/${refs.id}/prices?limit=20`);
+    refs.history.replaceChildren();
+    if (!page.items.length) { refs.history.textContent = "Nu există încă prețuri."; return; }
+    page.items.forEach((p, i) => {
+      const older = page.items[i + 1], line = el("div", "h"), value = el("span", "", fmt(p.price));
+      if (older && p.price !== older.price) value.append(el("span", p.price < older.price ? "g" : "r", p.price < older.price ? " ▼" : " ▲"));
+      line.append(el("span", "", parseUtc(p.recorded_at).toLocaleString("ro-RO", { dateStyle: "short", timeStyle: "medium" })), value);
+      refs.history.append(line);
+    });
+    if (page.total > page.items.length) refs.history.append(el("div", "hint", `... și încă ${page.total - page.items.length} mai vechi (descarcă CSV)`));
+  } catch (e) { refs.history.textContent = e.message; }
+}
+
+function changeBadge(item) {
+  const c = item.quote_currency;
+  if (item.direction === "down") return el("span", "badge down", `▼ −${fmt(Math.abs(item.change))} ${c} (${fmt(Math.abs(item.change_percent), 2)}%)`);
+  if (item.direction === "up") return el("span", "badge up", `▲ +${fmt(item.change)} ${c} (${fmt(item.change_percent, 2)}%)`);
+  if (item.direction === "same") return el("span", "badge same", "= neschimbat");
+  if (item.direction === "new") return el("span", "badge new", "primul preț");
+  return el("span", "badge none", item.source === "manual" ? "notează primul preț" : "se așteaptă primul preț");
+}
+
+function updateCard(entry, item) {
+  const r = entry.refs;
+  const link = item.url ? Object.assign(el("a", "name", item.name), { href: item.url, target: "_blank", rel: "noopener noreferrer" }) : el("span", "name", item.name);
+  r.name.replaceWith(link); r.name = link;
+  r.src.textContent = item.source === "simulator" ? `simulat · la ${item.refresh_seconds}s` : "manual";
+  r.priceInput.hidden = r.priceBtn.hidden = item.source !== "manual";
+  const previous = r.price.dataset.value;
+  r.price.className = item.current_price === null ? "price none" : "price";
+  r.price.textContent = item.current_price === null ? "fără preț" : money(item.current_price, item.quote_currency);
+  r.price.dataset.value = item.current_price ?? "";
+  if (previous !== undefined && previous !== "" && String(item.current_price) !== previous) { entry.el.classList.add("flash"); setTimeout(() => entry.el.classList.remove("flash"), 700); }
+  r.badges.replaceChildren(changeBadge(item));
+  if (item.is_lowest) r.badges.append(el("span", "badge low", "cel mai mic preț"));
+  if (item.alerts_met > 0) r.badges.append(el("span", "badge met", `🎯 ${item.alerts_met} alertă îndeplinită`));
+  r.meta.replaceChildren(el("span", "", `actualizat ${ago(item.last_price_at)}`), el("span", "", `${item.points} puncte`));
+  if (item.points >= 2) r.meta.append(el("span", "", `min ${fmt(item.min_price)}`), el("span", "", `max ${fmt(item.max_price)}`));
+  r.rules.replaceChildren();
+  (rulesByAsset[item.id] || []).forEach((rule) => {
+    const met = item.current_price !== null && (rule.direction === "below" ? item.current_price <= rule.threshold : item.current_price >= rule.threshold);
+    const chip = el("span", "rule" + (met ? " met" : ""), `${met ? "🎯 " : ""}${rule.direction === "below" ? "sub" : "peste"} ${fmt(rule.threshold)}`);
+    const x = el("button", "", "✕"); x.title = "Șterge alerta";
+    x.addEventListener("click", async () => { try { await http(`/alerts/${rule.id}`, { method: "DELETE", auth: true }); await load(); } catch (e) { toast(e.message, "error"); } });
+    chip.append(x); r.rules.append(chip);
+  });
+  const cached = sparkCache[item.id];
+  if (!cached || cached.at !== item.last_price_at) {
+    sparkCache[item.id] = { at: item.last_price_at, points: cached ? cached.points : [] };
+    http(`/assets/${item.id}/prices?limit=40`).then((page) => { sparkCache[item.id].points = page.items.map((p) => p.price).reverse(); sparkline(r.spark, sparkCache[item.id].points); }).catch(() => {});
+  } else sparkline(r.spark, cached.points);
+  if (open.has(item.id) && !r.history.hidden) fillHistory(r);
+}
+
+let loading = false, again = false;
+async function load() {
+  if (loading) { again = true; return; }
+  loading = true;
+  try {
+    const [items, rules] = await Promise.all([http("/analytics/overview"), http("/alerts")]);
+    rulesByAsset = {}; rules.forEach((rule) => (rulesByAsset[rule.asset_id] ||= []).push(rule));
+    const list = $("#list"), ids = new Set(items.map((i) => i.id));
+    for (const [id, entry] of cards) if (!ids.has(id)) { entry.el.remove(); cards.delete(id); }
+    const empty = list.querySelector(".empty"); if (empty) empty.remove();
+    items.forEach((item, index) => {
+      let entry = cards.get(item.id);
+      if (!entry) { entry = createCard(item); cards.set(item.id, entry); }
+      updateCard(entry, item);
+      if (list.children[index] !== entry.el) list.insertBefore(entry.el, list.children[index] || null);
+    });
+    if (!items.length) list.append(el("div", "empty", "Nu urmărești nimic încă. Adaugă ceva mai sus sau rulează în terminal: python -m app.cli seed-demo"));
+  } catch (e) { toast("Nu pot încărca datele: " + e.message, "error"); }
+  finally { loading = false; if (again) { again = false; load(); } }
+}
+
+let socket, retry = 0, timer, lastLoad = 0;
+function scheduleLoad() {
+  clearTimeout(timer);
+  timer = setTimeout(() => { lastLoad = Date.now(); load(); }, Math.max(150, 1000 - (Date.now() - lastLoad)));
+}
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  socket = new WebSocket(`${proto}://${location.host}/ws/prices`);
+  socket.onopen = () => { retry = 0; $("#live").textContent = "● live"; $("#live").className = "pill live"; load(); };
+  socket.onmessage = (message) => {
+    let event; try { event = JSON.parse(message.data); } catch (e) { return; }
+    if (event.type === "alert.triggered") {
+      const d = event.data;
+      toast(`🎯 ${d.asset_name}: a trecut ${d.direction === "below" ? "sub" : "peste"} ${fmt(d.threshold)} (acum ${fmt(d.price)} ${d.quote_currency})`, "alert", 12000);
+    }
+    scheduleLoad();
+  };
+  socket.onclose = () => {
+    $("#live").textContent = "○ deconectat"; $("#live").className = "pill";
+    setTimeout(connect, Math.min(15000, 1000 * 2 ** retry++));
+  };
+}
+
+showKeyPanel(); $("#key-panel").hidden = !!keyStore.get();
+load(); connect();
+setInterval(() => { if (!document.hidden) load(); }, 60000);
+</script>
+</body>
+</html>
