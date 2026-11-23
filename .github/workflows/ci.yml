@@ -13,3 +13,27 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -r requirements-dev.txt
       - run: pytest
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the test suite inside the image
+        run: |
+          docker build --target test -t pricehawk-test .
+          docker run --rm pricehawk-test
+      - name: Build the runtime image
+        run: docker build -t pricehawk .
+      - name: Start the container and wait until it reports healthy
+        run: |
+          docker run -d --name pricehawk --health-interval=2s -p 8000:8000 pricehawk
+          for i in $(seq 1 30); do
+            [ "$(docker inspect --format '{{.State.Health.Status}}' pricehawk)" = "healthy" ] && break
+            sleep 2
+          done
+          docker inspect --format 'health: {{.State.Health.Status}}' pricehawk
+          test "$(docker inspect --format '{{.State.Health.Status}}' pricehawk)" = "healthy"
+          curl -sf http://localhost:8000/health
+      - name: Container logs (on failure)
+        if: failure()
+        run: docker logs pricehawk

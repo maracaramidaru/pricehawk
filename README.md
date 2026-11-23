@@ -21,6 +21,7 @@ with **SQL analytics** (window functions, CTEs, a view). It ships with a small w
 | **Reliability** | background scheduler whose state lives in the DB (restart-safe), exponential backoff on failures, every failure recorded for support | `scheduler.py` |
 | **Security** | API keys stored only as keyed hashes and shown once, first-key bootstrap that closes itself, cannot revoke the last key, rate limiting, security headers, constant-time signature check | `services/auth.py`, `middleware.py` |
 | **Operability** | `/health` (real DB check, `503` when degraded), Prometheus `/metrics`, persistent error log with request ids, access log with request ids | `api/routes/system.py`, `metrics.py` |
+| **Packaging** | multi-stage Dockerfile (separate `test` and `runtime` stages), non-root user, healthcheck, data volume, Compose file, CI job that builds the image and checks the running container | `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.github/workflows/ci.yml` |
 | **Testing** | 112 tests: unit, API, SQL with hand-computed expectations, real HTTP receiver, real WebSocket, scheduler with a controllable clock | `tests/` |
 
 ## How to study it (for an interview)
@@ -109,12 +110,49 @@ def is_valid(secret: str, timestamp: str, body: bytes, signature: str, tolerance
 `POST /api/v1/webhooks/{id}/test` sends a signed `ping` and returns what happened (status, attempts, error);
 `GET /api/v1/webhooks/{id}/deliveries` is the delivery log.
 
+Prefer containers? Skip the virtual environment and see **Run with Docker** below.
+
 ### Troubleshooting
 * `Activate.ps1` is blocked → `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`, then activate again.
 * Port 8000 is busy → `uvicorn app.main:app --port 8001` (and open that port).
 * Start from a clean slate → stop the server and delete `pricehawk.db`, `pricehawk.db-wal`, `pricehawk.db-shm`.
 * The page says `○ deconectat` → the server is not running or the WebSocket is blocked; it reconnects by itself.
 * A write answers `401` → no key, or a wrong one: see *Using the web UI*, step 1.
+
+## Run with Docker
+
+Needs Docker Desktop (Windows / macOS) or Docker Engine with the Compose plugin.
+
+```powershell
+Copy-Item .env.example .env       # put your own SECRET_KEY in it; Compose reads .env automatically
+docker compose up --build         # builds the image, starts the API on http://localhost:8000
+```
+
+| Task | Command |
+|---|---|
+| run in the background | `docker compose up -d --build` |
+| follow the logs | `docker compose logs -f api` |
+| demo data | `docker compose exec api python -m app.cli seed-demo` |
+| create an API key | `docker compose exec api python -m app.cli create-key` |
+| run the tests inside a container | `docker compose --profile test run --rm tests` |
+| is it healthy? | `docker compose ps` (the STATUS column says `healthy`) |
+| stop, **keep** the data | `docker compose down` |
+| stop and **delete** the database | `docker compose down -v` |
+
+**How the image is built** (`Dockerfile`, three stages):
+* `base` installs the runtime dependencies *before* copying the code, so editing code does not reinstall packages (Docker layer cache).
+* `test` adds pytest and the tests: `docker build --target test -t pricehawk-test . && docker run --rm pricehawk-test`.
+* `runtime` (the default, last stage) runs as a **non-root user** (uid 10001). The only writable place is `/data`, a named
+  volume holding the SQLite file, so the database survives restarts and rebuilds. A `HEALTHCHECK` calls `/health`, which runs `SELECT 1`.
+* The Python version is a build argument: `docker build --build-arg PYTHON_VERSION=3.13 .` (3.12, 3.13 and 3.14 are the tested versions).
+
+**Things worth knowing**
+* `.env` and `*.db` are listed in `.dockerignore`, so secrets and local data are never baked into an image.
+* Compose forwards only `SECRET_KEY`, `LOG_LEVEL`, `SCHEDULER_ENABLED` and `RATE_LIMIT_PER_MINUTE` from `.env`; to pass more, add them under `environment:` in `docker-compose.yml`.
+* The server listens on `0.0.0.0` inside the container (with `127.0.0.1` the published port would not be reachable) and runs **one** worker on purpose, because the rate limiter, WebSocket registry and event bus are in memory.
+* Inside a container `127.0.0.1` is the container itself. To deliver a webhook to a receiver running on **your computer**, register
+  `http://host.docker.internal:<port>/...` and make that receiver listen on `0.0.0.0`, not only on `127.0.0.1`.
+* `.github/workflows/ci.yml` has a `docker` job that builds the image, runs the tests inside it, starts the container and waits for `healthy`.
 
 ## Architecture
 
@@ -157,6 +195,9 @@ app/
 ├── services/         assets, prices, alerts, analytics (SQL), webhooks, auth, diagnostics, idempotency
 └── static/index.html the web UI (no build step)
 tests/                pytest suite (+ optional ui_check/ end-to-end browser-simulation script)
+Dockerfile            multi-stage image: base -> test (pytest) -> runtime (non-root, healthcheck)
+docker-compose.yml    `api` service + named volume for the SQLite file; `tests` profile
+.dockerignore         keeps .env, *.db and caches out of the image
 ```
 
 ## API reference
