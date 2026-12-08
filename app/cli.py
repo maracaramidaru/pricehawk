@@ -54,28 +54,33 @@ def _history(db: Session, asset: Asset, series: list[float]) -> None:
 
 
 def seed_demo(settings: Settings, days: int = 60) -> list[str]:
-    created: list[str] = []
     with _session(settings) as db:
-        for name, ref in DEMO_SIMULATED:
-            if db.scalar(select(Asset).where(Asset.source == "simulator", Asset.source_ref == ref)):
-                continue
-            start, volatility = parse_sim_ref(ref)
-            asset = Asset(name=name, source="simulator", source_ref=ref, refresh_seconds=30, quote_currency="EUR")
-            db.add(asset)
-            db.flush()
-            series = _walk(random.Random(ref), start, volatility, days)
-            _history(db, asset, series)
-            db.add(AlertRule(asset_id=asset.id, direction="below", threshold=round(series[-1] * 0.97, 4)))
-            db.add(AlertRule(asset_id=asset.id, direction="above", threshold=round(series[-1] * 1.03, 4)))
-            created.append(name)
-        if not db.scalar(select(Asset).where(Asset.name == DEMO_MANUAL)):
-            asset = Asset(name=DEMO_MANUAL, source="manual", quote_currency="RON", url="https://example.com/laptop")
-            db.add(asset)
-            db.flush()
-            _history(db, asset, [round(p, 2) for p in _walk(random.Random("laptop"), 3500, 0.015, min(days, 30))])
-            db.add(AlertRule(asset_id=asset.id, direction="below", threshold=3300))
-            created.append(DEMO_MANUAL)
-        db.commit()
+        return seed_demo_session(db, days)
+
+
+def seed_demo_session(db: Session, days: int = 60) -> list[str]:
+    """Adds the demo assets that are missing (safe to call on every startup). Uses the caller's session."""
+    created: list[str] = []
+    for name, ref in DEMO_SIMULATED:
+        if db.scalar(select(Asset).where(Asset.source == "simulator", Asset.source_ref == ref)):
+            continue
+        start, volatility = parse_sim_ref(ref)
+        asset = Asset(name=name, source="simulator", source_ref=ref, refresh_seconds=30, quote_currency="EUR")
+        db.add(asset)
+        db.flush()
+        series = _walk(random.Random(ref), start, volatility, days)
+        _history(db, asset, series)
+        db.add(AlertRule(asset_id=asset.id, direction="below", threshold=round(series[-1] * 0.97, 4)))
+        db.add(AlertRule(asset_id=asset.id, direction="above", threshold=round(series[-1] * 1.03, 4)))
+        created.append(name)
+    if not db.scalar(select(Asset).where(Asset.name == DEMO_MANUAL)):
+        asset = Asset(name=DEMO_MANUAL, source="manual", quote_currency="RON", url="https://example.com/laptop")
+        db.add(asset)
+        db.flush()
+        _history(db, asset, [round(p, 2) for p in _walk(random.Random("laptop"), 3500, 0.015, min(days, 30))])
+        db.add(AlertRule(asset_id=asset.id, direction="below", threshold=3300))
+        created.append(DEMO_MANUAL)
+    db.commit()
     return created
 
 

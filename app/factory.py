@@ -11,9 +11,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from app.api.routes import alerts, analytics, assets, auth, system, webhooks
+from app.cli import seed_demo_session
 from app.config import DEFAULT_SECRET, Settings
 from app.db import init_db, make_engine, make_session_factory
 from app.events import AlertTriggered, EventBus, PriceRecorded
+from app.services import auth as auth_service
 from app.metrics import Metrics
 from app.middleware import ConditionalGetMiddleware, RateLimiter, RateLimitMiddleware, RequestContextMiddleware
 from app.problems import register_handlers
@@ -29,10 +31,17 @@ Write endpoints need an `X-API-Key` header; reads are public.
 """
 
 
+def _seed_demo(session_factory) -> None:
+    with session_factory() as db:
+        seed_demo_session(db)
+
+
 def create_app(
     settings: Settings | None = None, *, sources: SourceRegistry | None = None, http_client: httpx.AsyncClient | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
+    if settings.is_production and (settings.secret_key == DEFAULT_SECRET or len(settings.secret_key) < 32):
+        raise RuntimeError("Refusing to start in production: set SECRET_KEY to a random value of at least 32 characters")
     logging.basicConfig(level=settings.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     engine = make_engine(settings.database_url)
@@ -42,11 +51,18 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         init_db(engine)
+        if settings.bootstrap_api_key:
+            with session_factory() as db:
+                if auth_service.ensure_bootstrap_key(db, settings.secret_key, settings.bootstrap_api_key):
+                    logging.getLogger("pricehawk").info("bootstrap API key created")
+        if settings.demo_mode:
+            await asyncio.to_thread(_seed_demo, session_factory)
         if settings.secret_key == DEFAULT_SECRET:
             logging.getLogger('pricehawk').warning('SECRET_KEY is the default value: set your own in .env (API key hashes depend on it)')
         bus.bind_loop(asyncio.get_running_loop())
         client = http_client or httpx.AsyncClient(
             timeout=httpx.Timeout(settings.http_timeout_seconds, connect=3.0),
+            follow_redirects=False,      # a 302 to an internal address would bypass the SSRF check
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
         )
         dispatcher = WebhookDispatcher(session_factory, client, settings)

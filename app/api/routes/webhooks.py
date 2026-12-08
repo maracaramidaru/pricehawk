@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Query, Request, Response
 from typing import Annotated
 
-from app.api.deps import ApiKeyAuth, DB
+from app.api.deps import ApiKeyAuth, AppSettings, DB
 from app.schemas import DeliveryOut, WebhookCreate, WebhookCreated, WebhookOut
 from app.services import webhooks
 
@@ -13,8 +13,8 @@ def _out(hook) -> WebhookOut:
 
 
 @router.post("", status_code=201, response_model=WebhookCreated, summary="Register a URL to be called on events")
-def create_webhook(data: WebhookCreate, response: Response, db: DB, _key: ApiKeyAuth):
-    hook, secret = webhooks.create_webhook(db, data)
+def create_webhook(data: WebhookCreate, response: Response, db: DB, settings: AppSettings, _key: ApiKeyAuth):
+    hook, secret = webhooks.create_webhook(db, data, settings)
     db.commit()
     response.headers["Location"] = f"/api/v1/webhooks/{hook.id}"
     return WebhookCreated(**_out(hook).model_dump(), secret=secret)
