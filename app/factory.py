@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from app.api.routes import alerts, analytics, assets, auth, system, webhooks
-from app.cli import seed_demo_session
+from app.cli import add_fx_demo_alerts, backfill_fx_session, seed_demo_session
 from app.config import DEFAULT_SECRET, Settings
 from app.db import init_db, make_engine, make_session_factory
 from app.events import AlertTriggered, EventBus, PriceRecorded
@@ -36,6 +36,22 @@ def _seed_demo(session_factory) -> None:
         seed_demo_session(db)
 
 
+def _seed_fx_demo(session_factory, settings: Settings) -> None:
+    """Real exchange rates for the public demo. Needs the network, so a failure only costs the demo some data."""
+    log = logging.getLogger("pricehawk")
+    for pair in settings.demo_fx_pair_list:
+        try:
+            with session_factory() as db:
+                backfill_fx_session(db, settings, pair)
+                add_fx_demo_alerts(db, pair)
+        except Exception as exc:                       # a demo must start even when the rates API is down
+            log.warning("could not load exchange-rate history for %s: %s", pair, exc)
+
+
+async def _seed_fx_demo_async(session_factory, settings: Settings) -> None:
+    await asyncio.to_thread(_seed_fx_demo, session_factory, settings)
+
+
 def create_app(
     settings: Settings | None = None, *, sources: SourceRegistry | None = None, http_client: httpx.AsyncClient | None = None,
 ) -> FastAPI:
@@ -55,8 +71,11 @@ def create_app(
             with session_factory() as db:
                 if auth_service.ensure_bootstrap_key(db, settings.secret_key, settings.bootstrap_api_key):
                     logging.getLogger("pricehawk").info("bootstrap API key created")
+        fx_task = None
         if settings.demo_mode:
             await asyncio.to_thread(_seed_demo, session_factory)
+            if settings.demo_fx_pair_list:
+                fx_task = asyncio.create_task(_seed_fx_demo_async(session_factory, settings))   # does not delay startup
         if settings.secret_key == DEFAULT_SECRET:
             logging.getLogger('pricehawk').warning('SECRET_KEY is the default value: set your own in .env (API key hashes depend on it)')
         bus.bind_loop(asyncio.get_running_loop())
@@ -82,6 +101,10 @@ def create_app(
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+            if fx_task:
+                fx_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await fx_task
             await app.state.sources.aclose()
             if http_client is None:
                 await client.aclose()

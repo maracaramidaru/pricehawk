@@ -5,6 +5,7 @@ from datetime import date, datetime
 import httpx
 import pytest
 
+from app.cli import add_fx_demo_alerts, backfill_fx_session
 from app.config import Settings
 from app.models import Asset, PricePoint
 from app.scheduler import Scheduler
@@ -107,6 +108,24 @@ def test_a_currency_pair_can_be_created_over_the_api(client, auth):
     assert asset["quote_currency"] == "RON" and asset["refresh_seconds"] == 3600
     wrong = client.post("/api/v1/assets", headers=auth, json={"name": "x", "source": "frankfurter", "source_ref": "euro"})
     assert wrong.status_code == 422
+
+
+def test_backfill_loads_history_once_and_the_demo_alerts_sit_around_the_latest_rate(db):
+    history = [(date(2026, 12, 1), 5.00), (date(2026, 12, 2), 5.02), (date(2026, 12, 3), 5.04)]
+    fetch = lambda base, quote, start, **kwargs: history          # noqa: E731  (a stand-in for the real HTTP call)
+    settings = Settings(_env_file=None)
+
+    first = backfill_fx_session(db, settings, "EUR/RON", fetch=fetch)
+    again = backfill_fx_session(db, settings, "EUR/RON", fetch=fetch)
+    assert (first["created"], first["imported"], first["skipped"]) == (True, 3, 0)
+    assert (again["created"], again["imported"], again["skipped"]) == (False, 0, 3)
+
+    add_fx_demo_alerts(db, "EUR/RON")
+    add_fx_demo_alerts(db, "EUR/RON")                              # a second call adds nothing
+    asset = db.query(Asset).one()
+    from app.models import AlertRule
+    thresholds = sorted(rule.threshold for rule in db.query(AlertRule).filter_by(asset_id=asset.id))
+    assert thresholds == [round(5.04 * 0.995, 4), round(5.04 * 1.005, 4)]
 
 
 def test_history_request_asks_for_one_pair_and_returns_sorted_days():

@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     # Public demo: fills an empty database with demo assets at every startup (hosting plans with an ephemeral disk
     # start from an empty database after each restart).
     demo_mode: bool = False
+    # Comma-separated currency pairs added (with a year of real history) in demo mode, e.g. "EUR/RON,USD/RON".
+    # Empty = no network access at startup.
+    demo_fx_pairs: str = ""
+
     # Real exchange rates (Frankfurter, no API key). `frankfurter_providers` optionally restricts the data source,
     # e.g. "ecb"; leave empty for the API's default.
     frankfurter_base_url: str = "https://api.frankfurter.dev/v2"
@@ -47,6 +51,10 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment.strip().lower() == "production"
+
+    @property
+    def demo_fx_pair_list(self) -> list[str]:
+        return [pair.strip().upper() for pair in self.demo_fx_pairs.split(",") if pair.strip()]
 
     @property
     def http_bootstrap_enabled(self) -> bool:

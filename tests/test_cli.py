@@ -50,3 +50,14 @@ def test_main_prints_results(tmp_path, monkeypatch, capsys):
     assert "already present" in capsys.readouterr().out
     cli.main(["create-key", "--name", "me"])
     assert capsys.readouterr().out.strip().startswith("phk_")
+
+
+def test_backfill_command_tracks_the_pair_and_is_safe_to_repeat(tmp_path, monkeypatch, capsys):
+    from datetime import date
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'fx.db'}")
+    monkeypatch.setenv("SECRET_KEY", "k")
+    monkeypatch.setattr(cli, "fetch_fx_history", lambda base, quote, start, **kw: [(date(2026, 12, 1), 5.0), (date(2026, 12, 2), 5.1)])
+    cli.main(["backfill-fx", "--pair", "eur/ron"])
+    assert "EUR/RON: 2 new days, 0 already stored (now tracked)" in capsys.readouterr().out
+    cli.main(["backfill-fx", "--pair", "EUR/RON"])
+    assert "EUR/RON: 0 new days, 2 already stored" in capsys.readouterr().out
