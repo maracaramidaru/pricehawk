@@ -20,9 +20,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
-from app.errors import NotFoundError
+from app.errors import NotFoundError, UnprocessableError
 from app.events import AlertTriggered, PriceRecorded, event_to_dict
 from app.models import Webhook, WebhookDelivery
+from app.netsafety import BlockedTargetError, check_target
 from app.resilience import CircuitBreaker, retry_async
 from app.schemas import WebhookCreate
 from app.timeutil import iso_z, utcnow
@@ -30,7 +31,13 @@ from app.timeutil import iso_z, utcnow
 logger = logging.getLogger("pricehawk.webhooks")
 
 
-def create_webhook(db: Session, data: WebhookCreate) -> tuple[Webhook, str]:
+def create_webhook(db: Session, data: WebhookCreate, settings: Settings) -> tuple[Webhook, str]:
+    try:
+        check_target(
+            data.url, allow_private=settings.webhook_allow_private_targets, require_https=settings.webhooks_require_https,
+        )
+    except BlockedTargetError as exc:
+        raise UnprocessableError(f"Webhook URL rejected: {exc}") from exc
     secret = secrets.token_hex(24)
     hook = Webhook(url=data.url, secret=secret, events=",".join(data.events))
     db.add(hook)
@@ -133,7 +140,11 @@ class WebhookDispatcher:
         started = time.monotonic()
         attempts, status, error, success = 0, None, None, False
 
-        if not breaker.allow():
+        # Checked on EVERY delivery, not only at registration: DNS can change after the URL was accepted.
+        blocked = await asyncio.to_thread(self._blocked_reason, url)
+        if blocked:
+            error = f"blocked target: {blocked}"
+        elif not breaker.allow():
             error = "circuit open: endpoint failed repeatedly, delivery skipped"
         else:
             async def attempt() -> httpx.Response:
@@ -167,6 +178,16 @@ class WebhookDispatcher:
         if not success:
             logger.warning("webhook %s delivery failed: %s", webhook_id, error)
         return DeliveryResult(delivery_id, success, attempts, status, error, duration_ms)
+
+    def _blocked_reason(self, url: str) -> str | None:
+        try:
+            check_target(
+                url, allow_private=self._settings.webhook_allow_private_targets,
+                require_https=self._settings.webhooks_require_https,
+            )
+        except BlockedTargetError as exc:
+            return str(exc)
+        return None
 
     def _save(self, webhook_id, delivery_uuid, event_type, success, attempts, status, error, duration_ms) -> int:
         with self._session_factory() as db:

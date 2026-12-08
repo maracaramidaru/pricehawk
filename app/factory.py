@@ -54,6 +54,7 @@ def create_app(
         bus.bind_loop(asyncio.get_running_loop())
         client = http_client or httpx.AsyncClient(
             timeout=httpx.Timeout(settings.http_timeout_seconds, connect=3.0),
+            follow_redirects=False,      # a 302 to an internal address would bypass the SSRF check
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
         )
         dispatcher = WebhookDispatcher(session_factory, client, settings)

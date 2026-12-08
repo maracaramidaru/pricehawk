@@ -52,6 +52,7 @@ def make_settings(tmp_path, **overrides) -> Settings:
     values = dict(
         database_url=f"sqlite:///{tmp_path / 'api.db'}", secret_key="test-secret", scheduler_enabled=False,
         rate_limit_enabled=False, webhook_backoff_seconds=0.0, webhook_max_attempts=3,
+        webhook_allow_private_targets=True,       # the tests' receivers live on 127.0.0.1; test_security turns this off
     )
     values.update(overrides)
     return Settings(_env_file=None, **values)

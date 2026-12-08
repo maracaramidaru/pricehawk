@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     webhook_backoff_seconds: float = 0.5
     webhook_breaker_threshold: int = 5
     webhook_breaker_cooldown_seconds: float = 60.0
+    # SSRF protection: webhooks may only target public internet addresses. Set to true ONLY for local testing
+    # (a receiver on 127.0.0.1 or host.docker.internal).
+    webhook_allow_private_targets: bool = False
 
     rate_limit_enabled: bool = True
     rate_limit_per_minute: int = 600
@@ -41,3 +44,7 @@ class Settings(BaseSettings):
     def http_bootstrap_enabled(self) -> bool:
         """POST /auth/keys without a key (first-key bootstrap) is a local-development convenience only."""
         return not self.is_production
+
+    @property
+    def webhooks_require_https(self) -> bool:
+        return self.is_production
