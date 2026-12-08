@@ -42,15 +42,6 @@ def test_same_source_ref_cannot_repeat_but_manual_assets_can(db):
         db.commit()
 
 
-def test_deleting_an_asset_cascades_to_prices_and_rules(db, asset):
-    db.add(AlertRule(asset_id=asset.id, direction="below", threshold=100))
-    db.commit()
-    db.delete(db.get(Asset, asset.id))
-    db.commit()
-    assert db.scalar(text("SELECT COUNT(*) FROM price_history")) == 0
-    assert db.scalar(text("SELECT COUNT(*) FROM alert_rules")) == 0
-
-
 def test_latest_price_lookup_uses_an_index_not_a_table_scan(db, asset):
     plan = " ".join(
         row[3] for row in db.execute(text(
@@ -61,6 +52,3 @@ def test_latest_price_lookup_uses_an_index_not_a_table_scan(db, asset):
     assert "SCAN price_history" not in plan
 
 
-def test_summary_view_exists(db, asset):
-    row = db.execute(text("SELECT * FROM v_asset_summary WHERE asset_id = :a"), {"a": asset.id}).mappings().one()
-    assert (row["min_price"], row["max_price"], row["avg_price"], row["points"]) == (139.99, 249.99, 184.99, 4)

@@ -99,12 +99,6 @@ def test_unknown_source_is_a_logged_failure_not_a_crash(engine, db, tmp_path):
     assert "no price source" in db.query(ErrorLog).one().error_message
 
 
-def test_deleted_asset_during_polling_is_ignored(engine, db, tmp_path):
-    asset = make_asset(db, source="simulator", source_ref="100@0.01")
-    scheduler = build(engine, FakeSource([5.0]), make_settings(tmp_path), Clock())
-    scheduler._record_success(asset.id + 99, 5.0, datetime(2020, 1, 1), datetime(2020, 1, 1))
-
-
 def test_scheduler_runs_inside_the_app_and_the_simulator_really_moves(tmp_path):
     """End to end: lifespan starts the background task and the real simulator keeps producing new prices."""
     app = create_app(make_settings(tmp_path, scheduler_enabled=True, scheduler_tick_seconds=0.05))

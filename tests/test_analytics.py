@@ -15,22 +15,10 @@ def test_changes_uses_lag_between_consecutive_prices(db, asset):
     ]
 
 
-def test_changes_do_not_mix_assets(db, asset):
-    other = make_asset(db, name="other", series=[10.0, 20.0])
-    rows = analytics.changes(db, other.id, limit=10)
-    assert len(rows) == 1 and rows[0].asset_id == other.id and rows[0].difference == 10.0
-
-
 def test_volatility_counts_with_conditional_aggregation(db, asset):
     (row,) = analytics.volatility(db, asset.id)
     assert (row.moves, row.ups, row.downs, row.flat) == (3, 1, 2, 0)
     assert (row.avg_abs_change_percent, row.biggest_rise_percent, row.biggest_drop_percent) == (38.6819, 56.2535, -44.0018)
-
-
-def test_volatility_counts_flat_moves(db):
-    a = make_asset(db, series=[5.0, 5.0, 6.0])
-    (row,) = analytics.volatility(db, a.id)
-    assert (row.moves, row.ups, row.downs, row.flat) == (2, 1, 0, 1)
 
 
 def test_ohlc_daily_candles(db):

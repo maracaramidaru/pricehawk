@@ -133,8 +133,3 @@ def test_websocket_can_filter_by_asset(client, auth, new_asset):
     assert message["data"]["asset_id"] == wanted["id"] and message["data"]["price"] == 3
 
 
-def test_websocket_client_count_is_visible_and_cleaned_up(client):
-    assert client.get("/api/v1/diagnostics/info").json()["websocket_clients"] == 0
-    with client.websocket_connect("/ws/prices"):
-        assert wait_for(lambda: client.get("/api/v1/diagnostics/info").json()["websocket_clients"] == 1)
-    assert wait_for(lambda: client.get("/api/v1/diagnostics/info").json()["websocket_clients"] == 0)

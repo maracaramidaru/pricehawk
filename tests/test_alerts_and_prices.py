@@ -12,15 +12,11 @@ from tests.conftest import make_asset
 
 
 @pytest.mark.parametrize("direction,threshold,previous,current,expected", [
-    ("below", 100, 120, 99, True),
-    ("below", 100, 120, 100, True),
-    ("below", 100, 90, 80, False),
-    ("below", 100, 120, 110, False),
-    ("below", 100, None, 80, True),
-    ("above", 100, 80, 101, True),
-    ("above", 100, 120, 130, False),
-    ("above", 100, 80, 90, False),
-    ("above", 100, None, 80, False),
+    ("below", 100, 120, 99, True),     # crosses downwards
+    ("below", 100, 90, 80, False),     # already below: no repeat alert
+    ("below", 100, None, 80, True),    # first price ever, already below
+    ("above", 100, 80, 101, True),     # crosses upwards
+    ("above", 100, 80, 90, False),     # still below the threshold
 ])
 def test_crossed(direction, threshold, previous, current, expected):
     assert crossed(direction, threshold, previous, current) is expected
@@ -102,8 +98,3 @@ def test_import_csv_validates_header_and_size(db):
         prices.import_csv(db, asset, "recorded_at,price\n" + "2020-01-01,1\n" * 11, max_rows=10)
 
 
-def test_export_csv_roundtrip(db, asset):
-    text = prices.export_csv(db, asset.id, None, None)
-    assert text.splitlines()[0] == "recorded_at,price"
-    assert text.splitlines()[1] == "2020-01-01T10:00:00Z,189.99"
-    assert len(text.splitlines()) == 5

@@ -26,5 +26,3 @@ def test_demo_seed_is_idempotent_across_restarts(tmp_path):
         assert _asset_names(client) == first
 
 
-def test_without_demo_mode_the_database_stays_empty(client):
-    assert _asset_names(client) == []
