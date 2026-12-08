@@ -109,7 +109,7 @@ def test_scheduler_runs_inside_the_app_and_the_simulator_really_moves(tmp_path):
         prices = [p["price"] for p in client.get(f"/api/v1/assets/{asset['id']}/prices").json()["items"]]
         assert all(p > 0 for p in prices) and len(set(prices)) > 1
         info = wait_for(lambda: (i := client.get("/api/v1/diagnostics/info").json())["scheduler_polled_total"] >= 2 and i)
-        assert info["scheduler_enabled"] and info["sources"] == ["simulator"] and info["scheduler_last_tick_at"].endswith("Z")
+        assert info["scheduler_enabled"] and info["sources"] == ["frankfurter", "simulator"] and info["scheduler_last_tick_at"].endswith("Z")
 
 
 class ScriptedSource:

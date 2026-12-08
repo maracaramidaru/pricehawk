@@ -18,7 +18,7 @@ class Asset(Base):
     __tablename__ = "assets"
     __table_args__ = (
         UniqueConstraint("source", "source_ref", name="uq_asset_source_ref"),
-        CheckConstraint("source IN ('manual','simulator')", name="ck_asset_source"),
+        CheckConstraint("source IN ('manual','simulator','frankfurter')", name="ck_asset_source"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

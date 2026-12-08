@@ -304,7 +304,8 @@ function updateCard(entry, item) {
   const r = entry.refs;
   const link = item.url ? Object.assign(el("a", "name", item.name), { href: item.url, target: "_blank", rel: "noopener noreferrer" }) : el("span", "name", item.name);
   r.name.replaceWith(link); r.name = link;
-  r.src.textContent = item.source === "simulator" ? `simulat · la ${item.refresh_seconds}s` : "manual";
+  r.src.textContent = item.source === "simulator" ? `simulat · la ${item.refresh_seconds}s`
+    : item.source === "frankfurter" ? "curs real · Frankfurter" : "manual";
   r.priceInput.hidden = r.priceBtn.hidden = item.source !== "manual";
   const previous = r.price.dataset.value;
   r.price.className = item.current_price === null ? "price none" : "price";

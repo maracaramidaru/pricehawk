@@ -82,6 +82,7 @@ def create_app(
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+            await app.state.sources.aclose()
             if http_client is None:
                 await client.aclose()
             bus.bind_loop(None)
@@ -94,7 +95,7 @@ def create_app(
     app.state.bus = bus
     app.state.ws_manager = ws_manager
     app.state.metrics = Metrics()
-    app.state.sources = sources or build_sources()
+    app.state.sources = sources or build_sources(settings)
     app.state.started_at = time.monotonic()
     if settings.rate_limit_enabled:
         app.state.rate_limiter = RateLimiter(settings.rate_limit_per_minute)

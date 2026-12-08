@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 from app.errors import UnprocessableError
-from app.sources import DEFAULT_SIM_REF, parse_sim_ref
+from app.sources import DEFAULT_SIM_REF, parse_fx_ref, parse_sim_ref
 from app.timeutil import iso_z, to_utc_naive
 
 UtcDatetime = Annotated[
@@ -35,7 +35,7 @@ class ORM(BaseModel):
 class AssetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     url: HttpUrlStr | None = None
-    source: Literal["manual", "simulator"] = "manual"
+    source: Literal["manual", "simulator", "frankfurter"] = "manual"
     source_ref: str | None = Field(default=None, max_length=60)
     quote_currency: str = Field(default="RON", pattern=r"^[A-Z]{3}$")
     refresh_seconds: int | None = Field(default=None, ge=1, le=86_400)
@@ -58,6 +58,13 @@ class AssetCreate(BaseModel):
             except UnprocessableError as exc:
                 raise ValueError(exc.detail) from None
             self.refresh_seconds = self.refresh_seconds or 30
+        elif self.source == "frankfurter":
+            try:
+                _, quote = parse_fx_ref(self.source_ref)
+            except UnprocessableError as exc:
+                raise ValueError(exc.detail) from None
+            self.quote_currency = quote           # the price of EUR/RON is in RON, whatever the client sent
+            self.refresh_seconds = self.refresh_seconds or 3600
         else:
             if self.source_ref is not None or self.refresh_seconds is not None:
                 raise ValueError("source_ref and refresh_seconds only apply to automatic sources")

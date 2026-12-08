@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     # Public demo: fills an empty database with demo assets at every startup (hosting plans with an ephemeral disk
     # start from an empty database after each restart).
     demo_mode: bool = False
+    # Real exchange rates (Frankfurter, no API key). `frankfurter_providers` optionally restricts the data source,
+    # e.g. "ecb"; leave empty for the API's default.
+    frankfurter_base_url: str = "https://api.frankfurter.dev/v2"
+    frankfurter_providers: str = ""
 
     scheduler_enabled: bool = True
     scheduler_tick_seconds: float = 5.0
