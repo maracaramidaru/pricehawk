@@ -1,0 +1,25 @@
+# Render Blueprint: a free public demo of PriceHawk.
+# How to use it: Render dashboard -> New -> Blueprint -> pick this repository -> Apply.
+# Render asks for the value of BOOTSTRAP_API_KEY (the sync: false line). Generate one on your computer with:
+#   python -c "import secrets; print('phk_' + secrets.token_urlsafe(32))"
+# Keep that key private: it is the only way to write data (create assets, alerts, webhooks).
+services:
+  - type: web
+    name: pricehawk-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeployTrigger: commit          # redeploy automatically at every push to the connected branch
+    envVars:
+      - key: ENVIRONMENT
+        value: production              # closes the open sign-up of the first key, requires a strong SECRET_KEY
+      - key: DEMO_MODE
+        value: "true"                  # the free disk is wiped at every restart: demo data is recreated at startup
+      - key: SECRET_KEY
+        generateValue: true            # Render generates a random value once and keeps it
+      - key: BOOTSTRAP_API_KEY
+        sync: false                    # you type it in the dashboard; never commit it
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "3000"                  # behind Render's proxy all visitors share one IP bucket (see README, limitations)
+      - key: LOG_LEVEL
+        value: INFO

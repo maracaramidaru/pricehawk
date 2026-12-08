@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from app.api.routes import alerts, analytics, assets, auth, system, webhooks
+from app.cli import seed_demo_session
 from app.config import DEFAULT_SECRET, Settings
 from app.db import init_db, make_engine, make_session_factory
 from app.events import AlertTriggered, EventBus, PriceRecorded
@@ -28,6 +29,11 @@ Track prices (products you check by hand, or simulated instruments), get **alert
 stream changes over **WebSocket**, receive **signed webhooks**, and explore the history with **SQL analytics**.
 Write endpoints need an `X-API-Key` header; reads are public.
 """
+
+
+def _seed_demo(session_factory) -> None:
+    with session_factory() as db:
+        seed_demo_session(db)
 
 
 def create_app(
@@ -49,6 +55,8 @@ def create_app(
             with session_factory() as db:
                 if auth_service.ensure_bootstrap_key(db, settings.secret_key, settings.bootstrap_api_key):
                     logging.getLogger("pricehawk").info("bootstrap API key created")
+        if settings.demo_mode:
+            await asyncio.to_thread(_seed_demo, session_factory)
         if settings.secret_key == DEFAULT_SECRET:
             logging.getLogger('pricehawk').warning('SECRET_KEY is the default value: set your own in .env (API key hashes depend on it)')
         bus.bind_loop(asyncio.get_running_loop())

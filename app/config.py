@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     # shell (e.g. a free hosting plan) gets its first key without exposing an open sign-up endpoint.
     bootstrap_api_key: str | None = None
 
+    # Public demo: fills an empty database with demo assets at every startup (hosting plans with an ephemeral disk
+    # start from an empty database after each restart).
+    demo_mode: bool = False
+
     scheduler_enabled: bool = True
     scheduler_tick_seconds: float = 5.0
 
