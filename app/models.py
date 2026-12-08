@@ -128,3 +128,19 @@ class IdempotencyRecord(Base):
     status_code: Mapped[int] = mapped_column(Integer)
     response_body: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ReceivedEvent(Base):
+    """A webhook this app received from itself (see services/receiver.py). Only requests with a valid signature are kept."""
+    __tablename__ = "received_events"
+    __table_args__ = (
+        UniqueConstraint("delivery_uuid", name="uq_received_delivery"),
+        Index("ix_received_events_created", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    delivery_uuid: Mapped[str] = mapped_column(String(36))
+    event_type: Mapped[str] = mapped_column(String(40))
+    summary: Mapped[str] = mapped_column(String(200))
+    payload: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

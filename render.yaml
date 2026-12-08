@@ -17,6 +17,8 @@ services:
         value: "true"                  # the free disk is wiped at every restart: real exchange-rate history is reloaded at startup
       - key: DEMO_FX_PAIRS
         value: "EUR/RON,USD/RON,GBP/RON"   # real exchange rates (Frankfurter) with a year of history, loaded after startup
+      - key: PUBLIC_URL
+        value: "https://pricehawk-demo.onrender.com"   # the app sends its own alerts here (/hooks/receive), see README
       - key: SECRET_KEY
         generateValue: true            # Render generates a random value once and keeps it
       - key: BOOTSTRAP_API_KEY

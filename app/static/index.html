@@ -97,6 +97,14 @@
   </section>
 
   <div id="list"></div>
+
+  <section class="panel" id="received-panel">
+    <h2>Alerte primite prin webhook</h2>
+    <p class="hint">Când o alertă se declanșează, aplicația trimite un webhook semnat (HMAC-SHA256) către propria adresă <code>/hooks/receive</code>, care verifică semnătura și păstrează evenimentul. Doar cererile cu semnătură validă apar aici.</p>
+    <div class="row"><button class="small" id="test-hook">Trimite un eveniment de test</button></div>
+    <div id="received"></div>
+  </section>
+
   <footer><a href="/docs">Documentația API</a> · <a href="/metrics">metrici</a> · <a href="/health">stare</a></footer>
 </div>
 <div id="toasts"></div>
@@ -288,6 +296,29 @@ function updateCard(entry, item) {
   if (open.has(item.id) && !r.history.hidden) fillHistory(r);
 }
 
+async function loadReceived() {
+  try {
+    const items = await http("/received?limit=10"), box = $("#received");
+    box.replaceChildren();
+    if (!items.length) { box.append(el("p", "hint", "Încă nu a fost primit niciun webhook.")); return; }
+    for (const item of items) {
+      const line = el("div", "h");
+      line.append(el("span", "", `${ago(item.created_at)} · ${item.summary}`), el("span", "badge new", "semnătură verificată"));
+      box.append(line);
+    }
+  } catch (e) { /* the panel is optional: the cards above keep working */ }
+}
+$("#test-hook").addEventListener("click", async () => {
+  try {
+    const hooks = await http("/webhooks", { auth: true });
+    const mine = hooks.find((h) => h.url.endsWith("/hooks/receive"));
+    if (!mine) { toast("Webhook-ul propriu nu e înregistrat (lipsește PUBLIC_URL pe server).", "error"); return; }
+    const delivery = await http(`/webhooks/${mine.id}/test`, { method: "POST", auth: true });
+    toast(delivery.success ? "Eveniment de test livrat și verificat." : `Livrare eșuată: ${delivery.error}`, delivery.success ? "ok" : "error");
+    await loadReceived();
+  } catch (e) { toast(e.message, "error"); }
+});
+
 let loading = false, again = false;
 async function load() {
   if (loading) { again = true; return; }
@@ -305,6 +336,7 @@ async function load() {
       if (list.children[index] !== entry.el) list.insertBefore(entry.el, list.children[index] || null);
     });
     if (!items.length) list.append(el("div", "empty", "Nu urmărești nicio pereche încă. Adaugă una mai sus (ex. EUR/RON) sau rulează în terminal: python -m app.cli backfill-fx --pair EUR/RON"));
+    loadReceived();
   } catch (e) { toast("Nu pot încărca datele: " + e.message, "error"); }
   finally { loading = false; if (again) { again = false; load(); } }
 }
@@ -322,6 +354,7 @@ function connect() {
     let event; try { event = JSON.parse(message.data); } catch (e) { return; }
     if (event.type === "alert.triggered") {
       const d = event.data;
+      setTimeout(loadReceived, 2500);      // the webhook arrives a moment after the live event
       toast(`🎯 ${d.asset_name}: a trecut ${d.direction === "below" ? "sub" : "peste"} ${fmt(d.threshold)} (acum ${fmt(d.price)} ${d.quote_currency})`, "alert", 12000);
     }
     scheduleLoad();

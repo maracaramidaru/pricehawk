@@ -40,6 +40,6 @@ def deliveries(webhook_id: int, db: DB, _key: ApiKeyAuth, limit: Annotated[int, 
 @router.post("/{webhook_id}/test", response_model=DeliveryOut, summary="Send a signed 'ping' now and see what happened")
 async def test_webhook(webhook_id: int, request: Request, db: DB, _key: ApiKeyAuth):
     hook = webhooks.get_webhook(db, webhook_id)
-    result = await request.app.state.dispatcher.deliver(hook.id, hook.url, hook.secret, "ping", {"message": "hello from PriceHawk"})
+    result = await request.app.state.dispatcher.deliver(hook.id, hook.url, hook.secret, "ping", {"message": "hello from RateHawk"})
     db.expire_all()
     return db.get(webhooks.WebhookDelivery, result.delivery_id)

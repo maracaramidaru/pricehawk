@@ -19,7 +19,8 @@ This is a portfolio project, built with AI assistance (Claude).
 - **Alerts on crossing, not on every value.** "Tell me when EUR/RON goes above 5.10" fires once when the rate crosses
   5.10, and re-arms when it falls back, instead of repeating for every value above the line.
 - **Pushes events out**: live to the browser over WebSocket, and to any URL you register as a webhook, signed with
-  HMAC-SHA256 so the receiver can check who sent it.
+  HMAC-SHA256 so the receiver can check who sent it. The app also receives its own alerts at `/hooks/receive`, verifies
+  the signature and lists them in the page, so the whole path is visible: new rate, alert, signed webhook, receiver.
 - **Keeps working when other systems don't.** Webhook deliveries retry with backoff and stop calling a dead endpoint
   for a while (circuit breaker). The exchange-rate source has a timeout and a circuit breaker of its own, and checks
   every number it receives before storing it.
@@ -76,6 +77,7 @@ uvicorn app.main:app --no-access-log
  scheduler ──▶ rate source (Frankfurter) ──▶ the same "record a rate" code path
 ```
 
+- `app/services/receiver.py` is the receiving end of our own webhooks: nothing is stored unless the signature and timestamp check out.
 - `app/services/` holds the rules (what an alert is, how a rate is recorded); it knows nothing about HTTP.
 - `app/api/` is the thin HTTP layer; `app/problems.py` turns domain errors into standard `problem+json` responses.
 - `app/sources.py` has the Frankfurter source; another provider would be one class plus tests.

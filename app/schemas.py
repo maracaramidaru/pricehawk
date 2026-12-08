@@ -270,3 +270,11 @@ class InfoOut(BaseModel):
     sources: list[str]
     websocket_clients: int
     rate_limit_per_minute: int | None
+
+
+class ReceivedEventOut(ORM):
+    id: int
+    delivery_uuid: str
+    event_type: str
+    summary: str
+    created_at: UtcDatetime

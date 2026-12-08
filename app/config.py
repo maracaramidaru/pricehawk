@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     # Empty = no network access at startup.
     demo_fx_pairs: str = ""
 
+    # Public address of this service (e.g. https://pricehawk-demo.onrender.com). In demo mode the app registers a webhook
+    # to its own /hooks/receive so the whole alert -> signed webhook -> receiver chain is visible. Empty = not registered.
+    public_url: str = ""
+
     # Real exchange rates (Frankfurter, no API key). `frankfurter_providers` optionally restricts the data source,
     # e.g. "ecb"; leave empty for the API's default.
     frankfurter_base_url: str = "https://api.frankfurter.dev/v2"

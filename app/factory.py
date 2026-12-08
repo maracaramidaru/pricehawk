@@ -10,12 +10,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
-from app.api.routes import alerts, analytics, assets, auth, system, webhooks
+from app.api.routes import alerts, analytics, assets, auth, receiver, system, webhooks
 from app.cli import add_fx_demo_alerts, backfill_fx_session
 from app.config import DEFAULT_SECRET, Settings
 from app.db import init_db, make_engine, make_session_factory
 from app.events import AlertTriggered, EventBus, PriceRecorded
 from app.services import auth as auth_service
+from app.services import receiver as receiver_service
 from app.metrics import Metrics
 from app.middleware import ConditionalGetMiddleware, RateLimiter, RateLimitMiddleware, RequestContextMiddleware
 from app.problems import register_handlers
@@ -68,6 +69,8 @@ def create_app(
                     logging.getLogger("pricehawk").info("bootstrap API key created")
         fx_task = None
         if settings.demo_mode:
+            with session_factory() as db:
+                receiver_service.ensure_receiver_webhook(db, settings)
             if settings.demo_fx_pair_list:
                 fx_task = asyncio.create_task(_seed_fx_demo_async(session_factory, settings))   # does not delay startup
         if settings.secret_key == DEFAULT_SECRET:
@@ -126,6 +129,6 @@ def create_app(
                            expose_headers=["Link", "X-Total-Count", "ETag", "X-Request-ID", "Retry-After"])
     app.add_middleware(RequestContextMiddleware)
 
-    for module in (system, auth, assets, alerts, analytics, webhooks):
+    for module in (system, auth, assets, alerts, analytics, webhooks, receiver):
         app.include_router(module.router)
     return app
