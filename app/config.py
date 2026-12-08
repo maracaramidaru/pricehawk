@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     secret_key: str = DEFAULT_SECRET
     cors_origins: list[str] = []
 
+    # An API key you choose yourself; created at startup if missing. This is how a deployment without a
+    # shell (e.g. a free hosting plan) gets its first key without exposing an open sign-up endpoint.
+    bootstrap_api_key: str | None = None
+
     scheduler_enabled: bool = True
     scheduler_tick_seconds: float = 5.0
 
@@ -28,3 +32,12 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     rate_limit_per_minute: int = 600
     max_import_rows: int = 10000
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() == "production"
+
+    @property
+    def http_bootstrap_enabled(self) -> bool:
+        """POST /auth/keys without a key (first-key bootstrap) is a local-development convenience only."""
+        return not self.is_production

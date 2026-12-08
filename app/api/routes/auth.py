@@ -13,8 +13,11 @@ router = APIRouter(prefix="/auth", tags=["API keys"])
 
 @router.post("/keys", status_code=201, response_model=ApiKeyCreated, summary="Create an API key (open only until the first key exists)")
 def create_key(data: ApiKeyCreate, db: DB, settings: AppSettings, caller: Annotated[ApiKey | None, Depends(optional_api_key)]):
-    if auth.any_key_ever_created(db) and caller is None:
-        raise UnauthorizedError("An API key already exists. Authenticate with it (X-API-Key) to create another.")
+    if caller is None:
+        if not settings.http_bootstrap_enabled:
+            raise UnauthorizedError("Key creation without a key is disabled in production. Authenticate with an existing key.")
+        if auth.any_key_ever_created(db):
+            raise UnauthorizedError("An API key already exists. Authenticate with it (X-API-Key) to create another.")
     key, raw = auth.create_key(db, settings.secret_key, data.name)
     db.commit()
     return ApiKeyCreated(**ApiKeyOut.model_validate(key).model_dump(), key=raw)

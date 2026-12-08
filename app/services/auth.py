@@ -26,6 +26,21 @@ def create_key(db: Session, secret_key: str, name: str) -> tuple[ApiKey, str]:
     return key, raw
 
 
+MIN_BOOTSTRAP_KEY_LENGTH = 32
+
+
+def ensure_bootstrap_key(db: Session, secret_key: str, raw: str) -> bool:
+    """Make sure the operator-chosen key exists (stored hashed, like every key). Returns True if it was created."""
+    if len(raw) < MIN_BOOTSTRAP_KEY_LENGTH:
+        raise ValueError(f"BOOTSTRAP_API_KEY must be at least {MIN_BOOTSTRAP_KEY_LENGTH} characters")
+    key_hash = hash_key(secret_key, raw)
+    if db.scalar(select(ApiKey).where(ApiKey.key_hash == key_hash)) is not None:
+        return False
+    db.add(ApiKey(name="bootstrap", key_prefix=raw[:8], key_hash=key_hash))
+    db.commit()
+    return True
+
+
 def verify_key(db: Session, secret_key: str, raw: str) -> ApiKey | None:
     key = db.scalar(select(ApiKey).where(ApiKey.key_hash == hash_key(secret_key, raw), ApiKey.is_active.is_(True)))
     if key is not None:
