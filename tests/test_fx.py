@@ -101,15 +101,6 @@ def test_polling_twice_for_the_same_day_is_not_a_failure(tmp_path):
     engine.dispose()
 
 
-def test_a_currency_pair_can_be_created_over_the_api(client, auth):
-    response = client.post("/api/v1/assets", headers=auth, json={"name": "Euro", "source": "frankfurter", "source_ref": "EUR/RON"})
-    assert response.status_code == 201
-    asset = response.json()
-    assert asset["quote_currency"] == "RON" and asset["refresh_seconds"] == 3600
-    wrong = client.post("/api/v1/assets", headers=auth, json={"name": "x", "source": "frankfurter", "source_ref": "euro"})
-    assert wrong.status_code == 422
-
-
 def test_backfill_loads_history_once_and_the_demo_alerts_sit_around_the_latest_rate(db):
     history = [(date(2026, 12, 1), 5.00), (date(2026, 12, 2), 5.02), (date(2026, 12, 3), 5.04)]
     fetch = lambda base, quote, start, **kwargs: history          # noqa: E731  (a stand-in for the real HTTP call)

@@ -28,16 +28,14 @@ def test_one_price_per_asset_per_instant(db, asset):
 
 
 def test_unknown_source_is_rejected(db):
-    db.add(Asset(name="x", source="scraper"))
+    db.add(Asset(name="x", source="scraper", source_ref="x"))
     with pytest.raises(IntegrityError):
         db.commit()
 
 
-def test_same_source_ref_cannot_repeat_but_manual_assets_can(db):
-    make_asset(db, name="A", source="simulator", source_ref="100@0.01")
-    make_asset(db, name="m1")
-    make_asset(db, name="m2")
-    db.add(Asset(name="B", source="simulator", source_ref="100@0.01"))
+def test_the_same_pair_cannot_be_tracked_twice(db):
+    make_asset(db, name="A", source_ref="EUR/RON")
+    db.add(Asset(name="B", source="frankfurter", source_ref="EUR/RON"))
     with pytest.raises(IntegrityError):
         db.commit()
 

@@ -1,13 +1,14 @@
-# PriceHawk
+# RateHawk
 
-A small backend that watches values over time (exchange rates, or anything else with a number) and tells you when one
-crosses a line you care about: live in the browser, and as signed webhooks to other systems.
+A small backend that follows real exchange rates (EUR/RON, USD/RON, ...) and tells you when one crosses a line you care
+about: live in the browser, and as signed webhooks to other systems. (The repository is still called `pricehawk`: the
+project started as a price tracker and became an exchange-rate service. The first version is tagged `v1-price-tracker`.)
 
 **Live demo:** https://pricehawk-demo.onrender.com/ · API docs: https://pricehawk-demo.onrender.com/docs
 
 > The demo runs on a free plan. It goes to sleep after ~15 minutes without visitors, so the first load can take about a
-> minute. Data is reset when it restarts. Exchange rates come from [Frankfurter](https://frankfurter.dev); the other cards
-> in the demo are simulated or typed in by hand and say so on the card.
+> minute. Data is reset when it restarts and reloaded from [Frankfurter](https://frankfurter.dev), which is where every
+> rate in the project comes from.
 
 This is a portfolio project, built with AI assistance (Claude).
 
@@ -15,18 +16,15 @@ This is a portfolio project, built with AI assistance (Claude).
 
 - **Tracks real exchange rates** (EUR/RON, USD/RON, ...) from a public API. It checks every hour, keeps each day's rate
   once, and can load up to a year of history so charts and statistics have something to show from day one.
-- **Alerts on crossing, not on every price.** "Tell me when EUR/RON goes above 5.10" fires once when the rate crosses
-  5.10, and re-arms when it falls back, instead of repeating for every price above the line.
+- **Alerts on crossing, not on every value.** "Tell me when EUR/RON goes above 5.10" fires once when the rate crosses
+  5.10, and re-arms when it falls back, instead of repeating for every value above the line.
 - **Pushes events out**: live to the browser over WebSocket, and to any URL you register as a webhook, signed with
   HMAC-SHA256 so the receiver can check who sent it.
 - **Keeps working when other systems don't.** Webhook deliveries retry with backoff and stop calling a dead endpoint
   for a while (circuit breaker). The exchange-rate source has a timeout and a circuit breaker of its own, and checks
   every number it receives before storing it.
-- **Answers questions with SQL**: price changes between consecutive points, volatility, daily candles (open/high/low/
-  close), moving averages.
-
-You can also add things by hand (a laptop whose price you check in a shop) or use the built-in simulator, which makes
-up a price every few seconds so you can watch alerts fire without waiting for the market.
+- **Answers questions with SQL**: changes between consecutive days, volatility, candles (open/high/low/close), moving
+  averages.
 
 ## Try it
 
@@ -37,7 +35,7 @@ curl https://pricehawk-demo.onrender.com/health
 curl https://pricehawk-demo.onrender.com/api/v1/analytics/overview
 ```
 
-Writing (creating assets, alerts, webhooks) needs an API key in an `X-API-Key` header. Run it yourself to get one.
+Writing (tracking a pair, creating alerts and webhooks) needs an API key in an `X-API-Key` header. Run it yourself to get one.
 
 ### Run it locally with Docker
 
@@ -47,11 +45,10 @@ cp .env.example .env            # Windows PowerShell: Copy-Item .env.example .en
 docker compose up --build
 ```
 
-Open http://localhost:8000. To get a key and some demo data:
+Open http://localhost:8000. To get a key and a year of real rates:
 
 ```bash
 docker compose exec api python -m app.cli create-key
-docker compose exec api python -m app.cli seed-demo
 docker compose exec api python -m app.cli backfill-fx --pair EUR/RON --pair USD/RON   # needs internet
 ```
 
@@ -63,7 +60,8 @@ source venv/bin/activate        # Windows PowerShell: .\venv\Scripts\Activate.ps
 pip install -r requirements-dev.txt
 pytest
 cp .env.example .env
-python -m app.cli seed-demo
+python -m app.cli create-key
+python -m app.cli backfill-fx --pair EUR/RON --pair USD/RON   # needs internet
 uvicorn app.main:app --no-access-log
 ```
 
@@ -75,17 +73,17 @@ uvicorn app.main:app --no-access-log
         │                                                                          commit, then publish
         └──── WebSocket ◀──── event bus ────▶ webhook sender ──signed HTTP──▶ your server
                                                                                   
- scheduler ──▶ price sources (Frankfurter, simulator) ──▶ the same "record a price" code path
+ scheduler ──▶ rate source (Frankfurter) ──▶ the same "record a rate" code path
 ```
 
-- `app/services/` holds the rules (what an alert is, how a price is recorded); it knows nothing about HTTP.
+- `app/services/` holds the rules (what an alert is, how a rate is recorded); it knows nothing about HTTP.
 - `app/api/` is the thin HTTP layer; `app/problems.py` turns domain errors into standard `problem+json` responses.
-- `app/sources.py` has one small class per price source; adding a new source is one class plus tests.
+- `app/sources.py` has the Frankfurter source; another provider would be one class plus tests.
 - `app/scheduler.py` decides what is due from the database, so a restart picks up where it left off.
 
 ## Design decisions
 
-- **Commit first, announce after.** A price is saved and committed before any event is published, so a WebSocket client
+- **Commit first, announce after.** A rate is saved and committed before any event is published, so a WebSocket client
   or a webhook receiver never hears about something that was rolled back.
 - **A daily rate asked for twice is not an error.** Rates carry the date they were published, not "now". Asking again
   the same day, or on a weekend when Friday's rate comes back, produces the same timestamp; the database refuses the
@@ -114,16 +112,17 @@ webhook tests fail).
 
 Things I know about and have not done:
 
+- **One source.** Only Frankfurter is wired in. The code is built so another provider is one class, but I have not added one.
 - **One process.** The rate limiter, WebSocket list and event bus live in memory. Several workers would need Redis or a
   message broker.
 - **SQLite, and no migrations.** Fine for one node. PostgreSQL would need a few queries ported (`strftime`). Tables are
   created with `create_all`, so a change to the schema means starting from a fresh database; Alembic would fix that.
 - **No user accounts.** There is one shared set of data; reads are public and writes need a key. API keys have no
   expiry or scopes.
-- **`overview` reads the whole price history.** With synthetic data it took about 10 ms for 10k rows and about 490 ms
-  for 500k rows on my test machine. Fetching the latest two prices through the index would be much cheaper; I measured
+- **`overview` reads the whole rate history.** With synthetic data it took about 10 ms for 10k rows and about 490 ms
+  for 500k rows on my test machine. Fetching the latest two rates through the index would be much cheaper; I measured
   that but have not changed the code yet.
-- **Prices are floats.** Fine for tracking; money in an accounting system should use `Decimal` or integer cents.
+- **Rates are floats.** Fine for tracking; money in an accounting system should use `Decimal` or integer cents.
 - **Webhook secrets are stored in plain text** in the database (HMAC needs the secret), unlike API keys.
 - **Behind a proxy**, the rate limiter sees one client address; trusting `X-Forwarded-For` safely needs a known proxy.
 - **The free demo** sleeps and resets, as described at the top.

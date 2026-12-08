@@ -69,10 +69,10 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>PriceHawk</h1>
+    <h1>RateHawk</h1>
     <div class="row"><span class="pill" id="live">○ deconectat</span><button class="small" id="key-btn">🔑 Cheie API</button></div>
   </header>
-  <p class="sub">Urmărește prețuri, primești alerte când trec de un prag și vezi modificările live.</p>
+  <p class="sub">Urmărește cursuri valutare reale, primești alerte când trec de un prag și vezi modificările live.</p>
 
   <section class="panel" id="key-panel" hidden>
     <h2>Cheie API</h2>
@@ -86,26 +86,14 @@
   </section>
 
   <section class="panel">
-    <h2>Adaugă ceva de urmărit</h2>
+    <h2>Urmărește o pereche valutară</h2>
     <form id="add-form" class="row">
-      <input id="f-name" placeholder="Nume (ex. Laptop, EUR/RON)" required maxlength="120" size="26">
-      <select id="f-source">
-        <option value="manual">Manual (îți notezi tu prețul)</option>
-        <option value="simulator">Simulat (se actualizează singur)</option>
-      </select>
-      <select id="f-currency"><option>RON</option><option>EUR</option><option>USD</option><option>GBP</option></select>
-      <span id="f-manual" class="row">
-        <input id="f-price" type="number" step="any" min="0" placeholder="preț actual" style="width:120px">
-        <input id="f-url" type="url" placeholder="link (opțional)" size="22">
-      </span>
-      <span id="f-sim" class="row" hidden>
-        <input id="f-start" type="number" step="any" min="0.01" value="100" style="width:90px" title="preț de start">
-        <input id="f-vol" type="number" step="any" min="0.01" max="50" value="1" style="width:80px" title="volatilitate % pe pas">
-        <input id="f-refresh" type="number" min="1" max="86400" value="30" style="width:80px" title="secunde între actualizări">
-      </span>
+      <input id="f-pair" placeholder="EUR/RON" required pattern="[A-Za-z]{3}/[A-Za-z]{3}" maxlength="7" size="10" list="pairs" autocomplete="off">
+      <datalist id="pairs"><option value="EUR/RON"><option value="USD/RON"><option value="GBP/RON"><option value="CHF/RON"><option value="EUR/USD"></datalist>
+      <input id="f-refresh" type="number" min="60" max="86400" value="3600" style="width:90px" title="secunde între verificări">
       <button class="primary" type="submit" id="add-btn">Adaugă</button>
     </form>
-    <p class="hint" id="f-hint">Manual: tu scrii prețul când te uiți pe site; aplicația păstrează istoricul și te anunță de scăderi sau creșteri.</p>
+    <p class="hint" id="f-hint">Cursul vine de la Frankfurter (date publice, de obicei BCE) și se publică o dată pe zi lucrătoare. Perechea EUR/RON înseamnă: cât costă un euro, în lei.</p>
   </section>
 
   <div id="list"></div>
@@ -179,29 +167,13 @@ $("#key-save").addEventListener("click", () => {
 });
 $("#key-clear").addEventListener("click", () => { keyStore.clear(); showKeyPanel("Cheia a fost ștearsă din acest browser."); });
 
-$("#f-source").addEventListener("change", () => {
-  const sim = $("#f-source").value === "simulator";
-  $("#f-manual").hidden = sim; $("#f-sim").hidden = !sim;
-  $("#f-hint").textContent = sim
-    ? "Simulat: un model de piață intern generează un preț nou la fiecare interval (preț de start · volatilitate % · secunde). Nu sunt date reale."
-    : "Manual: tu scrii prețul când te uiți pe site; aplicația păstrează istoricul și te anunță de scăderi sau creșteri.";
-});
 $("#add-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const sim = $("#f-source").value === "simulator";
-  const body = { name: $("#f-name").value.trim(), source: sim ? "simulator" : "manual", quote_currency: $("#f-currency").value };
-  if (sim) {
-    body.source_ref = `${parseFloat($("#f-start").value)}@${(parseFloat($("#f-vol").value) / 100).toFixed(4).replace(/0+$/, "")}`;
-    body.refresh_seconds = parseInt($("#f-refresh").value, 10);
-  } else {
-    if ($("#f-price").value) body.initial_price = parseFloat($("#f-price").value);
-    if ($("#f-url").value.trim()) body.url = $("#f-url").value.trim();
-  }
+  const body = { pair: $("#f-pair").value.trim().toUpperCase(), refresh_seconds: parseInt($("#f-refresh").value, 10) };
   $("#add-btn").disabled = true;
   try {
-    await http("/assets", { method: "POST", body, auth: true });
-    $("#add-form").reset(); $("#f-source").dispatchEvent(new Event("change"));
-    toast("Adăugat", "ok"); await load();
+    await http("/assets", { method: "POST", body, auth: true, headers: { "Idempotency-Key": crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random() } });
+    $("#add-form").reset(); toast("Adăugat", "ok"); await load();
   } catch (e) { toast(e.message, "error"); } finally { $("#add-btn").disabled = false; }
 });
 
@@ -229,28 +201,14 @@ function createCard(item) {
   refs.meta = el("div", "meta"); refs.rules = el("div", "rules");
 
   const actions = el("div", "actions");
-  refs.priceInput = el("input"); refs.priceInput.type = "number"; refs.priceInput.step = "any"; refs.priceInput.min = "0"; refs.priceInput.placeholder = "preț nou";
-  refs.priceBtn = el("button", "small primary", "Salvează preț");
   refs.dir = el("select"); refs.dir.append(new Option("alertă sub", "below"), new Option("alertă peste", "above"));
   refs.thr = el("input"); refs.thr.type = "number"; refs.thr.step = "any"; refs.thr.min = "0"; refs.thr.placeholder = "prag";
   refs.alertBtn = el("button", "small", "+ Alertă");
   refs.histBtn = el("button", "small", "Istoric"); refs.csvBtn = el("button", "small", "CSV"); refs.delBtn = el("button", "small danger", "Șterge");
-  actions.append(refs.priceInput, refs.priceBtn, el("span", "grow"), refs.dir, refs.thr, refs.alertBtn, refs.histBtn, refs.csvBtn, refs.delBtn);
+  actions.append(el("span", "grow"), refs.dir, refs.thr, refs.alertBtn, refs.histBtn, refs.csvBtn, refs.delBtn);
   refs.history = el("div", "history"); refs.history.hidden = true;
   card.append(top, mid, refs.meta, refs.rules, actions, refs.history);
 
-  refs.priceBtn.addEventListener("click", async () => {
-    const value = parseFloat(refs.priceInput.value);
-    if (!(value > 0)) { toast("Introdu un preț mai mare ca 0.", "error"); return; }
-    refs.priceBtn.disabled = true;
-    try {
-      const key = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
-      const r = await http(`/assets/${refs.id}/prices`, { method: "POST", body: { price: value }, auth: true, headers: { "Idempotency-Key": key } });
-      refs.priceInput.value = "";
-      toast(r.change === null ? "Primul preț a fost salvat." : `Salvat: ${r.change >= 0 ? "▲ +" : "▼ "}${fmt(r.change)} (${fmt(r.change_percent, 2)}%)`, "ok");
-      await load();
-    } catch (e) { toast(e.message, "error"); } finally { refs.priceBtn.disabled = false; }
-  });
   refs.alertBtn.addEventListener("click", async () => {
     const threshold = parseFloat(refs.thr.value);
     if (!(threshold > 0)) { toast("Introdu un prag mai mare ca 0.", "error"); return; }
@@ -280,7 +238,7 @@ async function fillHistory(refs) {
   try {
     const page = await http(`/assets/${refs.id}/prices?limit=20`);
     refs.history.replaceChildren();
-    if (!page.items.length) { refs.history.textContent = "Nu există încă prețuri."; return; }
+    if (!page.items.length) { refs.history.textContent = "Nu există încă date."; return; }
     page.items.forEach((p, i) => {
       const older = page.items[i + 1], line = el("div", "h"), value = el("span", "", fmt(p.price));
       if (older && p.price !== older.price) value.append(el("span", p.price < older.price ? "g" : "r", p.price < older.price ? " ▼" : " ▲"));
@@ -296,24 +254,21 @@ function changeBadge(item) {
   if (item.direction === "down") return el("span", "badge down", `▼ −${fmt(Math.abs(item.change))} ${c} (${fmt(Math.abs(item.change_percent), 2)}%)`);
   if (item.direction === "up") return el("span", "badge up", `▲ +${fmt(item.change)} ${c} (${fmt(item.change_percent, 2)}%)`);
   if (item.direction === "same") return el("span", "badge same", "= neschimbat");
-  if (item.direction === "new") return el("span", "badge new", "primul preț");
-  return el("span", "badge none", item.source === "manual" ? "notează primul preț" : "se așteaptă primul preț");
+  if (item.direction === "new") return el("span", "badge new", "primul curs");
+  return el("span", "badge none", "se așteaptă primul curs");
 }
 
 function updateCard(entry, item) {
   const r = entry.refs;
-  const link = item.url ? Object.assign(el("a", "name", item.name), { href: item.url, target: "_blank", rel: "noopener noreferrer" }) : el("span", "name", item.name);
-  r.name.replaceWith(link); r.name = link;
-  r.src.textContent = item.source === "simulator" ? `simulat · la ${item.refresh_seconds}s`
-    : item.source === "frankfurter" ? "curs real · Frankfurter" : "manual";
-  r.priceInput.hidden = r.priceBtn.hidden = item.source !== "manual";
+  r.name.textContent = item.name;
+  r.src.textContent = "curs real · Frankfurter";
   const previous = r.price.dataset.value;
   r.price.className = item.current_price === null ? "price none" : "price";
-  r.price.textContent = item.current_price === null ? "fără preț" : money(item.current_price, item.quote_currency);
+  r.price.textContent = item.current_price === null ? "fără curs" : money(item.current_price, item.quote_currency);
   r.price.dataset.value = item.current_price ?? "";
   if (previous !== undefined && previous !== "" && String(item.current_price) !== previous) { entry.el.classList.add("flash"); setTimeout(() => entry.el.classList.remove("flash"), 700); }
   r.badges.replaceChildren(changeBadge(item));
-  if (item.is_lowest) r.badges.append(el("span", "badge low", "cel mai mic preț"));
+  if (item.is_lowest) r.badges.append(el("span", "badge low", "cel mai mic curs din istoric"));
   if (item.alerts_met > 0) r.badges.append(el("span", "badge met", `🎯 ${item.alerts_met} alertă îndeplinită`));
   r.meta.replaceChildren(el("span", "", `actualizat ${ago(item.last_price_at)}`), el("span", "", `${item.points} puncte`));
   if (item.points >= 2) r.meta.append(el("span", "", `min ${fmt(item.min_price)}`), el("span", "", `max ${fmt(item.max_price)}`));
@@ -349,7 +304,7 @@ async function load() {
       updateCard(entry, item);
       if (list.children[index] !== entry.el) list.insertBefore(entry.el, list.children[index] || null);
     });
-    if (!items.length) list.append(el("div", "empty", "Nu urmărești nimic încă. Adaugă ceva mai sus sau rulează în terminal: python -m app.cli seed-demo"));
+    if (!items.length) list.append(el("div", "empty", "Nu urmărești nicio pereche încă. Adaugă una mai sus (ex. EUR/RON) sau rulează în terminal: python -m app.cli backfill-fx --pair EUR/RON"));
   } catch (e) { toast("Nu pot încărca datele: " + e.message, "error"); }
   finally { loading = false; if (again) { again = false; load(); } }
 }

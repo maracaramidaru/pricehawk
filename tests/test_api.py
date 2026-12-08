@@ -1,5 +1,4 @@
-import gzip
-import json
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,8 +25,8 @@ def test_first_key_is_open_then_authentication_is_required(client):
 
 
 def test_wrong_key_and_missing_key_are_rejected_on_writes_but_reads_are_public(client, auth):
-    assert client.post("/api/v1/assets", json={"name": "x"}).status_code == 401
-    assert client.post("/api/v1/assets", json={"name": "x"}, headers={"X-API-Key": "phk_nope"}).status_code == 401
+    assert client.post("/api/v1/assets", json={"pair": "EUR/RON"}).status_code == 401
+    assert client.post("/api/v1/assets", json={"pair": "EUR/RON"}, headers={"X-API-Key": "phk_nope"}).status_code == 401
     assert client.get("/api/v1/assets").status_code == 200
     assert client.get("/api/v1/analytics/overview").status_code == 200
 
@@ -40,22 +39,20 @@ def test_revoking_the_last_key_is_refused_and_revoked_keys_stop_working(client, 
     assert client.get("/auth/keys", headers=auth).status_code == 401
 
 
-def test_create_manual_asset_with_initial_price(client, auth):
-    r = client.post("/api/v1/assets", json={"name": "  Laptop ", "initial_price": 3500, "url": "https://shop.example/laptop"}, headers=auth)
+def test_track_a_currency_pair(client, auth):
+    r = client.post("/api/v1/assets", json={"pair": "EUR/RON"}, headers=auth)
     assert r.status_code == 201
     asset = r.json()
     assert r.headers["location"] == f"/api/v1/assets/{asset['id']}"
-    assert asset["name"] == "Laptop" and asset["source"] == "manual" and asset["refresh_seconds"] is None
+    assert (asset["name"], asset["source"], asset["quote_currency"], asset["refresh_seconds"]) == ("EUR/RON", "frankfurter", "RON", 3600)
     assert asset["created_at"].endswith("Z")
-    history = client.get(f"/api/v1/assets/{asset['id']}/prices").json()
-    assert history["total"] == 1 and history["items"][0]["price"] == 3500
+    assert client.get(f"/api/v1/assets/{asset['id']}/prices").json()["total"] == 0
+    dup = client.post("/api/v1/assets", json={"pair": "EUR/RON"}, headers=auth)
+    assert dup.status_code == 409 and dup.json()["title"] == "Conflict"
 
 
-@pytest.mark.parametrize("body", [
-    {"name": ""}, {"name": "x", "source": "scraper"},
-    {"name": "x", "source": "simulator", "source_ref": "garbage"}, {"name": "x", "initial_price": -1},
-])
-def test_invalid_assets_are_rejected_with_a_problem_document(client, auth, body):
+@pytest.mark.parametrize("body", [{}, {"pair": "EURRON"}, {"pair": "eur/ron"}, {"pair": "EUR/EUR"}, {"pair": "EUR/RON", "refresh_seconds": 0}])
+def test_invalid_pairs_are_rejected_with_a_problem_document(client, auth, body):
     r = client.post("/api/v1/assets", json=body, headers=auth)
     assert r.status_code == 422
     problem = r.json()
@@ -63,17 +60,10 @@ def test_invalid_assets_are_rejected_with_a_problem_document(client, auth, body)
     assert problem["status"] == 422 and problem["errors"] and problem["request_id"] == r.headers["x-request-id"]
 
 
-def test_simulator_asset_gets_defaults_and_duplicates_conflict(client, auth):
-    first = client.post("/api/v1/assets", json={"name": "Sim", "source": "simulator"}, headers=auth).json()
-    assert (first["source_ref"], first["refresh_seconds"]) == ("100@0.01", 30)
-    dup = client.post("/api/v1/assets", json={"name": "Sim again", "source": "simulator"}, headers=auth)
-    assert dup.status_code == 409 and dup.json()["title"] == "Conflict"
-
-
 def test_list_assets_paginates_filters_and_sets_link_headers(client, auth, new_asset):
-    for i in range(5):
-        new_asset(name=f"Item {i}")
-    new_asset(name="Special thing")
+    for _ in range(5):
+        new_asset()
+    new_asset("EUR/CAD")
     page = client.get("/api/v1/assets", params={"limit": 2, "offset": 2})
     assert page.status_code == 200
     body = page.json()
@@ -81,16 +71,15 @@ def test_list_assets_paginates_filters_and_sets_link_headers(client, auth, new_a
     assert page.headers["x-total-count"] == "6"
     assert 'rel="next"' in page.headers["link"] and 'rel="prev"' in page.headers["link"]
     assert "offset=4" in page.headers["link"]
-    assert [a["name"] for a in client.get("/api/v1/assets", params={"q": "special"}).json()["items"]] == ["Special thing"]
+    assert [a["name"] for a in client.get("/api/v1/assets", params={"q": "cad"}).json()["items"]] == ["EUR/CAD"]
     assert client.get("/api/v1/assets", params={"limit": 0}).status_code == 422
-    assert client.get("/api/v1/assets", params={"source": "simulator"}).json()["total"] == 0
 
 
-def test_update_and_delete_asset_cascades(client, auth, new_asset):
-    asset = new_asset(name="Old", initial_price=10)
-    patched = client.patch(f"/api/v1/assets/{asset['id']}", json={"name": "New"}, headers=auth)
-    assert patched.status_code == 200 and patched.json()["name"] == "New"
-    assert client.patch(f"/api/v1/assets/{asset['id']}", json={"refresh_seconds": 10}, headers=auth).status_code == 422
+def test_update_and_delete_asset_cascades(client, auth, new_asset, record):
+    asset = new_asset()
+    record(asset["id"], 4.97)
+    patched = client.patch(f"/api/v1/assets/{asset['id']}", json={"refresh_seconds": 600}, headers=auth)
+    assert patched.status_code == 200 and patched.json()["refresh_seconds"] == 600
     client.post("/api/v1/alerts", json={"asset_id": asset["id"], "direction": "below", "threshold": 5}, headers=auth)
     assert client.delete(f"/api/v1/assets/{asset['id']}", headers=auth).status_code == 204
     assert client.get(f"/api/v1/assets/{asset['id']}").status_code == 404
@@ -98,56 +87,23 @@ def test_update_and_delete_asset_cascades(client, auth, new_asset):
     assert client.delete(f"/api/v1/assets/{asset['id']}", headers=auth).status_code == 404
 
 
-def test_record_price_returns_change_and_triggered_alerts(client, auth, new_asset):
-    asset = new_asset(initial_price=100)
-    client.post("/api/v1/alerts", json={"asset_id": asset["id"], "direction": "below", "threshold": 90}, headers=auth)
-    up = client.post(f"/api/v1/assets/{asset['id']}/prices", json={"price": 110}, headers=auth).json()
-    assert (up["previous_price"], up["change"], up["change_percent"], up["alerts_triggered"]) == (100, 10, 10, [])
-    down = client.post(f"/api/v1/assets/{asset['id']}/prices", json={"price": 80}, headers=auth).json()
-    assert down["alerts_triggered"][0]["threshold"] == 90 and down["is_latest"] is True
-
-
-@pytest.mark.parametrize("body,status", [({"price": -5}, 422),
-                                         ({"price": 5, "recorded_at": "2999-01-01T00:00:00Z"}, 422)])
-def test_bad_prices_are_rejected(client, auth, new_asset, body, status):
-    asset = new_asset()
-    assert client.post(f"/api/v1/assets/{asset['id']}/prices", json=body, headers=auth).status_code == status
-
-
-def test_price_for_unknown_asset_is_404_and_same_instant_is_409(client, auth, new_asset):
-    assert client.post("/api/v1/assets/999/prices", json={"price": 1}, headers=auth).status_code == 404
-    asset = new_asset()
-    body = {"price": 5, "recorded_at": "2020-01-01T10:00:00Z"}
-    assert client.post(f"/api/v1/assets/{asset['id']}/prices", json=body, headers=auth).status_code == 201
-    assert client.post(f"/api/v1/assets/{asset['id']}/prices", json=body, headers=auth).status_code == 409
-
-
-def test_timezone_offsets_are_normalised_to_utc(client, auth, new_asset):
-    asset = new_asset()
-    r = client.post(f"/api/v1/assets/{asset['id']}/prices", json={"price": 5, "recorded_at": "2020-01-01T12:00:00+02:00"}, headers=auth)
-    assert r.json()["price_point"]["recorded_at"] == "2020-01-01T10:00:00Z"
-
-
-def test_idempotency_key_makes_retries_safe(client, auth, new_asset):
-    asset = new_asset()
-    url, headers = f"/api/v1/assets/{asset['id']}/prices", {**auth, "Idempotency-Key": "order-42"}
-    first = client.post(url, json={"price": 50}, headers=headers)
-    retry = client.post(url, json={"price": 50}, headers=headers)
+def test_idempotency_key_makes_retries_safe(client, auth):
+    headers = {**auth, "Idempotency-Key": "create-eur-ron"}
+    first = client.post("/api/v1/assets", json={"pair": "EUR/RON"}, headers=headers)
+    retry = client.post("/api/v1/assets", json={"pair": "EUR/RON"}, headers=headers)
     assert first.status_code == retry.status_code == 201
     assert retry.content == first.content and retry.headers["idempotent-replay"] == "true"
     assert "idempotent-replay" not in first.headers
-    assert client.get(url).json()["total"] == 1
-    clash = client.post(url, json={"price": 51}, headers=headers)
+    assert client.get("/api/v1/assets").json()["total"] == 1
+    clash = client.post("/api/v1/assets", json={"pair": "USD/RON"}, headers=headers)
     assert clash.status_code == 422 and "different request body" in clash.json()["detail"]
-    other = client.post(url, json={"price": 51}, headers={**auth, "Idempotency-Key": "order-43"})
-    assert other.status_code == 201 and client.get(url).json()["total"] == 2
-    assert client.post(url, json={"price": 5}, headers={**auth, "Idempotency-Key": "x" * 200}).status_code == 422
+    assert client.post("/api/v1/assets", json={"pair": "USD/RON"}, headers={**auth, "Idempotency-Key": "x" * 200}).status_code == 422
 
 
-def test_history_filters_and_csv_content_negotiation(client, auth, new_asset):
+def test_history_filters_and_csv_content_negotiation(client, new_asset, record):
     asset = new_asset()
     for day, price in enumerate([10, 20, 30], start=1):
-        client.post(f"/api/v1/assets/{asset['id']}/prices", json={"price": price, "recorded_at": f"2020-01-0{day}T10:00:00Z"}, headers=auth)
+        record(asset["id"], price, datetime(2020, 1, day, 10))
     url = f"/api/v1/assets/{asset['id']}/prices"
     assert [p["price"] for p in client.get(url).json()["items"]] == [30, 20, 10]
     window = client.get(url, params={"from": "2020-01-02T00:00:00Z", "to": "2020-01-02T23:59:59Z"}).json()
@@ -156,19 +112,6 @@ def test_history_filters_and_csv_content_negotiation(client, auth, new_asset):
     assert csv_response.headers["content-type"].startswith("text/csv")
     assert csv_response.text.splitlines() == ["recorded_at,price", "2020-01-01T10:00:00Z,10.0", "2020-01-02T10:00:00Z,20.0", "2020-01-03T10:00:00Z,30.0"]
     assert "attachment" in csv_response.headers["content-disposition"]
-
-
-def test_csv_import_over_http(client, auth, new_asset):
-    asset = new_asset()
-    url = f"/api/v1/assets/{asset['id']}/prices/import"
-    payload = "recorded_at,price\n2020-03-01,1.5\n2020-03-02,2.5\nbad,row\n"
-    r = client.post(url, content=payload, headers={**auth, "Content-Type": "text/csv"})
-    assert r.status_code == 200 and r.json() == {"imported": 2, "skipped_duplicates": 0, "errors": [{"line": 4, "error": "invalid date or price"}]}
-    again = client.post(url, content=payload, headers={**auth, "Content-Type": "text/csv"}).json()
-    assert (again["imported"], again["skipped_duplicates"]) == (0, 2)
-    assert client.post(url, content=payload).status_code == 401
-    assert client.post(url, content="nope", headers={**auth, "Content-Type": "text/csv"}).status_code == 422
-    assert client.post(url, content=b"\xff\xfe\x00", headers={**auth, "Content-Type": "text/csv"}).status_code == 422
 
 
 def test_alert_crud(client, auth, new_asset):
@@ -182,10 +125,10 @@ def test_alert_crud(client, auth, new_asset):
     assert client.delete(f"/api/v1/alerts/{created.json()['id']}", headers=auth).status_code == 404
 
 
-def test_analytics_endpoints(client, auth, new_asset):
+def test_analytics_endpoints(client, new_asset, record):
     asset = new_asset()
     for day, price in enumerate([189.99, 159.99, 249.99, 139.99], start=1):
-        client.post(f"/api/v1/assets/{asset['id']}/prices", json={"price": price, "recorded_at": f"2020-01-0{day}T10:00:00Z"}, headers=auth)
+        record(asset["id"], price, datetime(2020, 1, day, 10))
     aid = asset["id"]
     over = next(i for i in client.get("/api/v1/analytics/overview").json() if i["id"] == aid)
     assert (over["current_price"], over["direction"], over["change"], over["is_lowest"]) == (139.99, "down", -110.0, True)
@@ -217,7 +160,7 @@ def test_problem_documents_and_request_ids(client):
 
 
 def test_etag_and_conditional_get(client, auth, new_asset):
-    new_asset(name="A")
+    new_asset("EUR/RON")
     first = client.get("/api/v1/assets")
     etag = first.headers["etag"]
     assert etag.startswith('W/"') and first.headers["cache-control"] == "no-cache"
@@ -225,11 +168,11 @@ def test_etag_and_conditional_get(client, auth, new_asset):
     assert cached.status_code == 304 and cached.content == b"" and cached.headers["etag"] == etag
     assert client.get("/api/v1/assets", headers={"If-None-Match": '"other", ' + etag}).status_code == 304
     assert client.get("/api/v1/assets", headers={"If-None-Match": "*"}).status_code == 304
-    new_asset(name="B")
+    new_asset("USD/RON")
     changed = client.get("/api/v1/assets", headers={"If-None-Match": etag})
     assert changed.status_code == 200 and changed.headers["etag"] != etag
     assert client.get("/health", headers={"If-None-Match": "*"}).status_code == 200
-    assert client.post("/api/v1/assets", json={"name": "z"}, headers={**auth, "If-None-Match": "*"}).status_code == 201
+    assert client.post("/api/v1/assets", json={"pair": "GBP/RON"}, headers={**auth, "If-None-Match": "*"}).status_code == 201
 
 
 def test_rate_limit_returns_429_with_retry_after(tmp_path):

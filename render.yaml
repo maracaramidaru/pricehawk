@@ -1,8 +1,8 @@
-# Render Blueprint: a free public demo of PriceHawk.
+# Render Blueprint: a free public demo of RateHawk (repo: pricehawk).
 # How to use it: Render dashboard -> New -> Blueprint -> pick this repository -> Apply.
 # Render asks for the value of BOOTSTRAP_API_KEY (the sync: false line). Generate one on your computer with:
 #   python -c "import secrets; print('phk_' + secrets.token_urlsafe(32))"
-# Keep that key private: it is the only way to write data (create assets, alerts, webhooks).
+# Keep that key private: it is the only way to write data (track pairs, create alerts and webhooks).
 services:
   - type: web
     name: pricehawk-demo
@@ -14,7 +14,7 @@ services:
       - key: ENVIRONMENT
         value: production              # closes the open sign-up of the first key, requires a strong SECRET_KEY
       - key: DEMO_MODE
-        value: "true"                  # the free disk is wiped at every restart: demo data is recreated at startup
+        value: "true"                  # the free disk is wiped at every restart: real exchange-rate history is reloaded at startup
       - key: DEMO_FX_PAIRS
         value: "EUR/RON,USD/RON,GBP/RON"   # real exchange rates (Frankfurter) with a year of history, loaded after startup
       - key: SECRET_KEY

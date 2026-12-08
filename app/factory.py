@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from app.api.routes import alerts, analytics, assets, auth, system, webhooks
-from app.cli import add_fx_demo_alerts, backfill_fx_session, seed_demo_session
+from app.cli import add_fx_demo_alerts, backfill_fx_session
 from app.config import DEFAULT_SECRET, Settings
 from app.db import init_db, make_engine, make_session_factory
 from app.events import AlertTriggered, EventBus, PriceRecorded
@@ -25,15 +25,10 @@ from app.services.webhooks import WebhookDispatcher
 from app.sources import SourceRegistry, build_sources
 
 DESCRIPTION = """
-Track prices (products you check by hand, or simulated instruments), get **alerts** when a price crosses a threshold,
+Track real **exchange rates** (EUR/RON, USD/RON, ...), get **alerts** when a rate crosses a threshold,
 stream changes over **WebSocket**, receive **signed webhooks**, and explore the history with **SQL analytics**.
 Write endpoints need an `X-API-Key` header; reads are public.
 """
-
-
-def _seed_demo(session_factory) -> None:
-    with session_factory() as db:
-        seed_demo_session(db)
 
 
 def _seed_fx_demo(session_factory, settings: Settings) -> None:
@@ -73,7 +68,6 @@ def create_app(
                     logging.getLogger("pricehawk").info("bootstrap API key created")
         fx_task = None
         if settings.demo_mode:
-            await asyncio.to_thread(_seed_demo, session_factory)
             if settings.demo_fx_pair_list:
                 fx_task = asyncio.create_task(_seed_fx_demo_async(session_factory, settings))   # does not delay startup
         if settings.secret_key == DEFAULT_SECRET:

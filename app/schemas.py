@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 from app.errors import UnprocessableError
-from app.sources import DEFAULT_SIM_REF, parse_fx_ref, parse_sim_ref
+from app.sources import parse_fx_ref
 from app.timeutil import iso_z, to_utc_naive
 
 UtcDatetime = Annotated[
@@ -33,54 +33,31 @@ class ORM(BaseModel):
 
 
 class AssetCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
-    url: HttpUrlStr | None = None
-    source: Literal["manual", "simulator", "frankfurter"] = "manual"
-    source_ref: str | None = Field(default=None, max_length=60)
-    quote_currency: str = Field(default="RON", pattern=r"^[A-Z]{3}$")
+    pair: str = Field(description="Base/quote currency codes, e.g. EUR/RON = the price of one euro in lei")
     refresh_seconds: int | None = Field(default=None, ge=1, le=86_400)
-    initial_price: Price | None = None
 
-    @field_validator("name")
+    @field_validator("pair")
     @classmethod
-    def _strip_name(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("name must not be blank")
+    def _valid_pair(cls, value: str) -> str:
+        try:
+            parse_fx_ref(value)
+        except UnprocessableError as exc:
+            raise ValueError(exc.detail) from None
         return value
 
     @model_validator(mode="after")
-    def _source_rules(self):
-        if self.source == "simulator":
-            self.source_ref = self.source_ref or DEFAULT_SIM_REF
-            try:
-                parse_sim_ref(self.source_ref)
-            except UnprocessableError as exc:
-                raise ValueError(exc.detail) from None
-            self.refresh_seconds = self.refresh_seconds or 30
-        elif self.source == "frankfurter":
-            try:
-                _, quote = parse_fx_ref(self.source_ref)
-            except UnprocessableError as exc:
-                raise ValueError(exc.detail) from None
-            self.quote_currency = quote           # the price of EUR/RON is in RON, whatever the client sent
-            self.refresh_seconds = self.refresh_seconds or 3600
-        else:
-            if self.source_ref is not None or self.refresh_seconds is not None:
-                raise ValueError("source_ref and refresh_seconds only apply to automatic sources")
+    def _defaults(self):
+        self.refresh_seconds = self.refresh_seconds or 3600      # rates are published once a day; hourly is plenty
         return self
 
 
 class AssetUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=120)
-    url: HttpUrlStr | None = None
     refresh_seconds: int | None = Field(default=None, ge=1, le=86_400)
 
 
 class AssetOut(ORM):
     id: int
     name: str
-    url: str | None
     source: str
     source_ref: str | None
     quote_currency: str
@@ -99,11 +76,6 @@ class AssetPage(Page):
     items: list[AssetOut]
 
 
-class PriceCreate(BaseModel):
-    price: Price
-    recorded_at: UtcDatetime | None = None
-
-
 class PricePointOut(ORM):
     id: int
     asset_id: int
@@ -119,15 +91,6 @@ class TriggeredAlertOut(BaseModel):
     rule_id: int
     direction: Direction
     threshold: float
-
-
-class PriceRecordedOut(BaseModel):
-    price_point: PricePointOut
-    previous_price: float | None
-    change: float | None
-    change_percent: float | None
-    is_latest: bool
-    alerts_triggered: list[TriggeredAlertOut]
 
 
 class ImportErrorOut(BaseModel):
@@ -213,7 +176,6 @@ class ApiKeyCreated(ApiKeyOut):
 class OverviewItem(BaseModel):
     id: int
     name: str
-    url: str | None
     source: str
     quote_currency: str
     refresh_seconds: int | None

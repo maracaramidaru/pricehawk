@@ -1,14 +1,11 @@
 """
-Automatic price sources (Strategy pattern). The scheduler only knows the `PriceSource` protocol, so a new
-source (a file, an HTTP API, ...) is one class plus one line in `build_sources`.
+Where exchange rates come from (Strategy pattern). The scheduler only knows the `PriceSource` protocol, so another
+provider is one class plus one line in `build_sources`.
 
-Two sources ship:
-* `simulator`   - an offline random walk (no network, cannot be blocked); handy for demos and tests.
-* `frankfurter` - real exchange rates from the free Frankfurter API (frankfurter.dev). It is an external system we do
-                  not control, so it has a timeout, a circuit breaker and strict validation of what it returns.
+One source ships: `frankfurter`, real exchange rates from the free Frankfurter API (frankfurter.dev). It is an external
+system we do not control, so it has a timeout, a circuit breaker and strict validation of what it returns.
 """
 import math
-import random
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -18,11 +15,6 @@ import httpx
 
 from app.errors import UnprocessableError
 from app.resilience import CircuitBreaker
-from app.timeutil import utcnow
-
-DEFAULT_SIM_REF = "100@0.01"
-_SIM_REF = re.compile(r"^(\d+(?:\.\d+)?)@(\d*\.?\d+)$")
-
 
 @dataclass(frozen=True)
 class Quote:
@@ -31,40 +23,13 @@ class Quote:
 
 
 class SourceError(Exception):
-    """A source could not produce a price. The scheduler records it and retries with backoff."""
+    """A source could not produce a rate. The scheduler records it and retries with backoff."""
 
 
 class PriceSource(Protocol):
     name: str
 
     async def fetch(self, ref: str | None, last_price: float | None) -> Quote: ...
-
-
-def parse_sim_ref(ref: str | None) -> tuple[float, float]:
-    """'start@volatility', e.g. '120.5@0.02' = starts at 120.5, moves ~2% per tick."""
-    match = _SIM_REF.match(ref or DEFAULT_SIM_REF)
-    if not match:
-        raise UnprocessableError("simulator source_ref must look like '<start_price>@<volatility>', e.g. '100@0.01'")
-    start, volatility = float(match.group(1)), float(match.group(2))
-    if start <= 0:
-        raise UnprocessableError("simulator start price must be > 0")
-    if not 0.0001 <= volatility <= 0.5:
-        raise UnprocessableError("simulator volatility must be between 0.0001 and 0.5")
-    return start, volatility
-
-
-class SimulatorSource:
-    """Random walk: next = last * (1 + N(0, volatility)), floored at 20% of the start price so it never hits 0."""
-    name = "simulator"
-
-    def __init__(self, rng: random.Random | None = None):
-        self._rng = rng or random.Random()
-
-    async def fetch(self, ref: str | None, last_price: float | None) -> Quote:
-        start, volatility = parse_sim_ref(ref)
-        base = last_price if last_price else start
-        price = max(start * 0.2, base * (1 + self._rng.gauss(0, volatility)))
-        return Quote(price=round(price, 4), as_of=utcnow())
 
 
 _FX_REF = re.compile(r"^([A-Z]{3})/([A-Z]{3})$")
@@ -217,7 +182,6 @@ def build_sources(settings=None) -> SourceRegistry:
     from app.config import Settings          # imported here: config has no reason to depend on sources
     settings = settings or Settings(_env_file=None)
     return SourceRegistry({
-        "simulator": SimulatorSource(),
         "frankfurter": FrankfurterSource(
             base_url=settings.frankfurter_base_url, timeout=settings.http_timeout_seconds,
             providers=settings.frankfurter_providers,

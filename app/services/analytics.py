@@ -34,7 +34,7 @@ rules AS (
     WHERE r.is_active = 1
     GROUP BY r.asset_id
 )
-SELECT a.id, a.name, a.url, a.source, a.quote_currency, a.refresh_seconds,
+SELECT a.id, a.name, a.source, a.quote_currency, a.refresh_seconds,
        cur.price AS current_price, cur.recorded_at AS last_price_at, prev.price AS previous_price,
        s.min_price, s.max_price, COALESCE(s.points, 0) AS points,
        COALESCE(ru.alerts_active, 0) AS alerts_active, COALESCE(ru.alerts_met, 0) AS alerts_met
@@ -133,7 +133,7 @@ def overview(db: Session, limit: int = 200) -> list[OverviewItem]:
             direction = "up" if change > 0 else "down" if change < 0 else "same"
         points = int(row["points"])
         items.append(OverviewItem(
-            id=row["id"], name=row["name"], url=row["url"], source=row["source"],
+            id=row["id"], name=row["name"], source=row["source"],
             quote_currency=row["quote_currency"], refresh_seconds=row["refresh_seconds"],
             current_price=current, previous_price=previous, change=change, change_percent=change_percent,
             direction=direction, min_price=row["min_price"], max_price=row["max_price"], points=points,

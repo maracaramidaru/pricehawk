@@ -59,7 +59,7 @@ class Scheduler:
 
     def _select_due(self, now: datetime) -> list[tuple[int, str, str | None]]:
         with self._session_factory() as db:
-            query = select(Asset).where(Asset.source != "manual", or_(Asset.next_poll_at.is_(None), Asset.next_poll_at <= now))
+            query = select(Asset).where(or_(Asset.next_poll_at.is_(None), Asset.next_poll_at <= now))
             return [(a.id, a.source, a.source_ref) for a in db.scalars(query)]
 
     async def _poll_one(self, asset_id: int, source_name: str, ref: str | None, now: datetime) -> None:

@@ -8,7 +8,7 @@ DEFAULT_SECRET = "change-me-in-.env"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    app_name: str = "PriceHawk"
+    app_name: str = "RateHawk"
     version: str = "2.0.0"
     environment: str = "development"
     log_level: str = "INFO"
@@ -20,8 +20,8 @@ class Settings(BaseSettings):
     # shell (e.g. a free hosting plan) gets its first key without exposing an open sign-up endpoint.
     bootstrap_api_key: str | None = None
 
-    # Public demo: fills an empty database with demo assets at every startup (hosting plans with an ephemeral disk
-    # start from an empty database after each restart).
+    # Public demo: at every startup, loads real exchange-rate history for DEMO_FX_PAIRS (hosting plans with an
+    # ephemeral disk start from an empty database after each restart).
     demo_mode: bool = False
     # Comma-separated currency pairs added (with a year of real history) in demo mode, e.g. "EUR/RON,USD/RON".
     # Empty = no network access at startup.

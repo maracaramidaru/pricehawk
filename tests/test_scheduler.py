@@ -1,19 +1,20 @@
 import asyncio
 from datetime import datetime, timedelta
 
+import httpx
 from fastapi.testclient import TestClient
 
 from app.events import EventBus
 from app.factory import create_app
 from app.models import Asset, ErrorLog, PricePoint
 from app.scheduler import Scheduler
-from app.sources import Quote, SourceError, SourceRegistry
+from app.sources import FrankfurterSource, Quote, SourceError, SourceRegistry
 from app.timeutil import utcnow
 from tests.conftest import make_asset, make_settings, wait_for
 
 
 class FakeSource:
-    name = "simulator"
+    name = "frankfurter"
 
     def __init__(self, prices=None, fail=False):
         self.prices, self.fail, self.calls = list(prices or []), fail, []
@@ -27,7 +28,7 @@ class FakeSource:
 
 def build(engine, source, settings, clock):
     from app.db import make_session_factory
-    return Scheduler(make_session_factory(engine), SourceRegistry({"simulator": source}), EventBus(), settings, clock)
+    return Scheduler(make_session_factory(engine), SourceRegistry({"frankfurter": source}), EventBus(), settings, clock)
 
 
 class Clock:
@@ -39,29 +40,28 @@ class Clock:
 
 
 def test_due_assets_are_polled_then_wait_for_their_refresh_interval(engine, db, tmp_path):
-    asset = make_asset(db, source="simulator", source_ref="100@0.01")
+    asset = make_asset(db, source_ref="EUR/RON")
     asset.refresh_seconds = 30
-    manual = make_asset(db, name="manual one")
     db.commit()
     clock, source = Clock(), FakeSource([101.0, 102.0])
     scheduler = build(engine, source, make_settings(tmp_path), clock)
 
     assert asyncio.run(scheduler.tick()) == 1
-    assert source.calls == [("100@0.01", None)]
+    assert source.calls == [("EUR/RON", None)]
     db.expire_all()
     assert db.get(Asset, asset.id).next_poll_at == clock.now + timedelta(seconds=30)
     assert asyncio.run(scheduler.tick()) == 0
 
     clock.now += timedelta(seconds=31)
     assert asyncio.run(scheduler.tick()) == 1
-    assert source.calls[1] == ("100@0.01", 101.0)
+    assert source.calls[1] == ("EUR/RON", 101.0)
     prices = [p.price for p in db.query(PricePoint).filter_by(asset_id=asset.id).order_by(PricePoint.recorded_at)]
-    assert prices == [101.0, 102.0] and db.query(PricePoint).filter_by(asset_id=manual.id).count() == 0
+    assert prices == [101.0, 102.0]
     assert scheduler.polled_total == 2 and scheduler.last_tick_at == clock.now
 
 
 def test_failures_back_off_exponentially_and_are_logged_for_support(engine, db, tmp_path):
-    asset = make_asset(db, source="simulator", source_ref="100@0.01")
+    asset = make_asset(db, source_ref="EUR/RON")
     asset.refresh_seconds = 10
     db.commit()
     clock = Clock()
@@ -82,7 +82,7 @@ def test_failures_back_off_exponentially_and_are_logged_for_support(engine, db, 
 
 
 def test_success_after_failures_resets_the_counter(engine, db, tmp_path):
-    asset = make_asset(db, source="simulator", source_ref="100@0.01")
+    asset = make_asset(db, source_ref="EUR/RON")
     asset.refresh_seconds, asset.failure_count = 10, 3
     db.commit()
     scheduler = build(engine, FakeSource([55.0]), make_settings(tmp_path), Clock())
@@ -93,27 +93,32 @@ def test_success_after_failures_resets_the_counter(engine, db, tmp_path):
 
 def test_unknown_source_is_a_logged_failure_not_a_crash(engine, db, tmp_path):
     from app.db import make_session_factory
-    make_asset(db, source="simulator", source_ref="100@0.01")
+    make_asset(db, source_ref="EUR/RON")
     scheduler = Scheduler(make_session_factory(engine), SourceRegistry({}), EventBus(), make_settings(tmp_path), Clock())
     assert asyncio.run(scheduler.tick()) == 1
     assert "no price source" in db.query(ErrorLog).one().error_message
 
 
-def test_scheduler_runs_inside_the_app_and_the_simulator_really_moves(tmp_path):
-    """End to end: lifespan starts the background task and the real simulator keeps producing new prices."""
-    app = create_app(make_settings(tmp_path, scheduler_enabled=True, scheduler_tick_seconds=0.05))
+def test_scheduler_runs_inside_the_app_and_stores_a_rate_from_the_api(tmp_path):
+    """End to end: lifespan starts the background task, the real source talks to a fake Frankfurter, the rate is stored."""
+    def frankfurter(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v2/rate/EUR/RON"
+        return httpx.Response(200, json={"date": "2026-12-04", "base": "EUR", "quote": "RON", "rate": 5.0873})
+
+    source = FrankfurterSource(base_url="https://fx.test/v2", client=httpx.AsyncClient(transport=httpx.MockTransport(frankfurter)))
+    app = create_app(make_settings(tmp_path, scheduler_enabled=True, scheduler_tick_seconds=0.05), sources=SourceRegistry({"frankfurter": source}))
     with TestClient(app) as client:
         key = {"X-API-Key": client.post("/auth/keys", json={"name": "t"}).json()["key"]}
-        asset = client.post("/api/v1/assets", json={"name": "Sim", "source": "simulator", "source_ref": "100@0.05", "refresh_seconds": 1}, headers=key).json()
-        wait_for(lambda: client.get(f"/api/v1/assets/{asset['id']}/prices").json()["total"] >= 2, timeout=10)
-        prices = [p["price"] for p in client.get(f"/api/v1/assets/{asset['id']}/prices").json()["items"]]
-        assert all(p > 0 for p in prices) and len(set(prices)) > 1
-        info = wait_for(lambda: (i := client.get("/api/v1/diagnostics/info").json())["scheduler_polled_total"] >= 2 and i)
-        assert info["scheduler_enabled"] and info["sources"] == ["frankfurter", "simulator"] and info["scheduler_last_tick_at"].endswith("Z")
+        asset = client.post("/api/v1/assets", json={"pair": "EUR/RON", "refresh_seconds": 1}, headers=key).json()
+        wait_for(lambda: client.get(f"/api/v1/assets/{asset['id']}/prices").json()["total"] >= 1, timeout=10)
+        points = client.get(f"/api/v1/assets/{asset['id']}/prices").json()["items"]
+        assert [(p["price"], p["recorded_at"]) for p in points] == [(5.0873, "2026-12-04T00:00:00Z")]
+        info = wait_for(lambda: (i := client.get("/api/v1/diagnostics/info").json())["scheduler_polled_total"] >= 1 and i)
+        assert info["scheduler_enabled"] and info["sources"] == ["frankfurter"] and info["scheduler_last_tick_at"].endswith("Z")
 
 
 class ScriptedSource:
-    name = "simulator"
+    name = "frankfurter"
 
     def __init__(self, prices):
         self.prices = list(prices)
@@ -128,11 +133,11 @@ def test_scheduler_prices_flow_through_alerts_and_live_events(tmp_path):
     """Scripted prices 100, 100, 80, 70 with an alert 'below 90': it must fire exactly once, at 80 (the crossing)."""
     app = create_app(
         make_settings(tmp_path, scheduler_enabled=True, scheduler_tick_seconds=0.05),
-        sources=SourceRegistry({"simulator": ScriptedSource([100, 100, 80, 70])}),
+        sources=SourceRegistry({"frankfurter": ScriptedSource([100, 100, 80, 70])}),
     )
     with TestClient(app) as client:
         key = {"X-API-Key": client.post("/auth/keys", json={"name": "t"}).json()["key"]}
-        asset = client.post("/api/v1/assets", json={"name": "Scripted", "source": "simulator", "refresh_seconds": 1}, headers=key).json()
+        asset = client.post("/api/v1/assets", json={"pair": "EUR/RON", "refresh_seconds": 1}, headers=key).json()
         client.post("/api/v1/alerts", json={"asset_id": asset["id"], "direction": "below", "threshold": 90}, headers=key)
         with client.websocket_connect(f"/ws/prices?asset_id={asset['id']}") as ws:
             wait_for(lambda: client.get(f"/api/v1/assets/{asset['id']}/prices").json()["total"] >= 4, timeout=15)
