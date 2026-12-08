@@ -1,7 +1,8 @@
 # RateHawk
 
-A small backend that follows real exchange rates (EUR/RON, USD/RON, ...) and tells you when one crosses a line you care
-about: live in the browser, and as signed webhooks to other systems. (The repository is still called `pricehawk`: the
+A small service that follows real exchange rates (EUR/RON, USD/RON, ...): it shows today's rate and a year of history,
+converts amounts, says whether today's rate is high or low compared with the last three months, and can tell other
+systems when a rate crosses a line, with signed webhooks. (The repository is still called `pricehawk`: the
 project started as a price tracker and became an exchange-rate service. The first version is tagged `v1-price-tracker`.)
 
 **Live demo:** https://pricehawk-demo.onrender.com/ · API docs: https://pricehawk-demo.onrender.com/docs
@@ -14,6 +15,12 @@ This is a portfolio project, built with AI assistance (Claude).
 
 ## What it does
 
+- **Shows what a visitor cares about.** A converter ("500 EUR = 2,600 RON; 30 days ago it would have been 2,580"),
+  a bar showing where today's rate sits among the last 90 days (calculated in SQL, not advice), and a personal
+  threshold: set "tell me when EUR/RON goes above 5.10" and the page checks the stored days at every visit.
+- **Visitors read, the owner decides.** The public page is read-only. With the owner's API key (kept in the browser,
+  never in the page) the owner chooses which pairs are tracked and gets the developer tools: server-side alerts,
+  webhooks and the list of received events.
 - **Tracks real exchange rates** (EUR/RON, USD/RON, ...) from a public API. It checks every hour, keeps each day's rate
   once, and can load up to a year of history so charts and statistics have something to show from day one.
 - **Alerts on crossing, not on every value.** "Tell me when EUR/RON goes above 5.10" fires once when the rate crosses
@@ -24,8 +31,8 @@ This is a portfolio project, built with AI assistance (Claude).
 - **Keeps working when other systems don't.** Webhook deliveries retry with backoff and stop calling a dead endpoint
   for a while (circuit breaker). The exchange-rate source has a timeout and a circuit breaker of its own, and checks
   every number it receives before storing it.
-- **Answers questions with SQL**: changes between consecutive days, volatility, candles (open/high/low/close), moving
-  averages.
+- **Answers questions with SQL**: where today's rate sits in a window (counted in the database), changes between
+  consecutive days, moving averages, a min/max/average view.
 
 ## Try it
 
@@ -34,6 +41,7 @@ Reading is public, so these work against the live demo as they are:
 ```bash
 curl https://pricehawk-demo.onrender.com/health
 curl https://pricehawk-demo.onrender.com/api/v1/analytics/overview
+curl "https://pricehawk-demo.onrender.com/api/v1/convert?from=EUR&to=RON&amount=500"
 ```
 
 Writing (tracking a pair, creating alerts and webhooks) needs an API key in an `X-API-Key` header. Run it yourself to get one.
@@ -120,7 +128,9 @@ Things I know about and have not done:
 - **SQLite, and no migrations.** Fine for one node. PostgreSQL would need a few queries ported (`strftime`). Tables are
   created with `create_all`, so a change to the schema means starting from a fresh database; Alembic would fix that.
 - **No user accounts.** There is one shared set of data; reads are public and writes need a key. API keys have no
-  expiry or scopes.
+  expiry or scopes. A visitor's personal threshold lives only in their browser: it is not synced between devices and
+  nothing is sent while the page is closed (rates are daily, so it checks the stored days when the page is opened).
+  Server-side alerts and webhooks are for the owner and for other systems, not for visitors.
 - **`overview` reads the whole rate history.** With synthetic data it took about 10 ms for 10k rows and about 490 ms
   for 500k rows on my test machine. Fetching the latest two rates through the index would be much cheaper; I measured
   that but have not changed the code yet.

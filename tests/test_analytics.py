@@ -1,7 +1,10 @@
 """Every expected number below was computed by hand, not by the code under test."""
 from datetime import datetime
 
-from app.models import AlertRule
+import pytest
+
+from app.errors import NotFoundError, UnprocessableError
+from app.models import AlertRule, PricePoint
 from app.services import analytics
 from tests.conftest import make_asset
 
@@ -13,28 +16,6 @@ def test_changes_uses_lag_between_consecutive_prices(db, asset):
         (249.99, 159.99, 90.0, 56.2535),
         (159.99, 189.99, -30.0, -15.7903),
     ]
-
-
-def test_volatility_counts_with_conditional_aggregation(db, asset):
-    (row,) = analytics.volatility(db, asset.id)
-    assert (row.moves, row.ups, row.downs, row.flat) == (3, 1, 2, 0)
-    assert (row.avg_abs_change_percent, row.biggest_rise_percent, row.biggest_drop_percent) == (38.6819, 56.2535, -44.0018)
-
-
-def test_ohlc_daily_candles(db):
-    asset = make_asset(db)
-    from app.models import PricePoint
-    for when, price in [
-        (datetime(2020, 1, 1, 10), 100), (datetime(2020, 1, 1, 14), 120), (datetime(2020, 1, 1, 18), 90),
-        (datetime(2020, 1, 2, 9), 95), (datetime(2020, 1, 2, 20), 110),
-    ]:
-        db.add(PricePoint(asset_id=asset.id, price=price, recorded_at=when))
-    db.commit()
-    day2, day1 = analytics.ohlc(db, asset.id, "day", None, None, limit=10)
-    assert (day1.bucket, day1.open, day1.high, day1.low, day1.close, day1.points) == (datetime(2020, 1, 1), 100, 120, 90, 90, 3)
-    assert (day2.bucket, day2.open, day2.high, day2.low, day2.close, day2.points) == (datetime(2020, 1, 2), 95, 110, 95, 110, 2)
-    hourly = analytics.ohlc(db, asset.id, "hour", datetime(2020, 1, 1), datetime(2020, 1, 1, 23), limit=10)
-    assert len(hourly) == 3
 
 
 def test_moving_average_window(db, asset):
@@ -73,5 +54,48 @@ def test_queries_over_all_assets_never_compare_prices_of_different_assets(db, as
         by_asset.setdefault(row.asset_id, []).append(row.difference)
     assert sorted(by_asset[asset.id]) == [-110.0, -30.0, 90.0]
     assert by_asset[other.id] == [10.0]
-    moves = {v.asset_id: (v.moves, v.ups, v.downs) for v in analytics.volatility(db, None)}
-    assert moves == {asset.id: (3, 1, 2), other.id: (1, 1, 0)}
+
+
+def _rates(db, ref, values, start=datetime(2026, 9, 1)):
+    from datetime import timedelta
+    asset = make_asset(db, name=ref, source_ref=ref)
+    for day, value in enumerate(values):
+        db.add(PricePoint(asset_id=asset.id, price=value, recorded_at=start + timedelta(days=day)))
+    db.commit()
+    return asset
+
+
+def test_position_counts_the_days_with_a_lower_rate(db):
+    asset = _rates(db, "EUR/RON", [5.0, 5.2, 5.1, 4.9, 5.15])         # today 5.15: lower on 3 of the other 4 days
+    result = analytics.position(db, asset, days=90)
+    assert (result.rate, result.lowest, result.highest, result.days_available, result.share_lower) == (5.15, 4.9, 5.2, 5, 0.75)
+    narrow = analytics.position(db, asset, days=2)                     # only the last 3 days count: 5.1, 4.9, 5.15
+    assert (narrow.days_available, narrow.share_lower) == (3, 1.0)
+
+
+def test_position_without_enough_history(db):
+    assert analytics.position(db, make_asset(db, name="empty"), 90).rate is None
+    one = _rates(db, "USD/RON", [4.6])
+    assert analytics.position(db, one, 90).share_lower is None
+
+
+def test_convert_uses_the_latest_rate_and_compares_with_n_days_ago(db):
+    _rates(db, "EUR/RON", [5.00] * 10 + [5.10] * 10 + [5.20] * 11)    # 31 days; day 30 (30 days before the last) is 5.00
+    result = analytics.convert(db, "EUR", "RON", 500, compare_days=30)
+    assert (result.rate, result.result, result.earlier_rate, result.earlier_result) == (5.20, 2600.0, 5.0, 2500.0)
+    assert round(result.difference, 6) == 100.0
+
+
+def test_convert_the_other_way_round_uses_the_inverse_rate(db):
+    _rates(db, "EUR/RON", [5.0, 5.0, 4.0])
+    result = analytics.convert(db, "RON", "EUR", 100, compare_days=2)
+    assert (round(result.rate, 6), round(result.result, 6), round(result.earlier_rate, 6)) == (0.25, 25.0, 0.2)
+
+
+def test_convert_refuses_what_it_cannot_answer(db):
+    _rates(db, "EUR/RON", [5.0, 5.1])
+    with pytest.raises(NotFoundError):
+        analytics.convert(db, "USD", "RON", 10, 30)
+    with pytest.raises(UnprocessableError):
+        analytics.convert(db, "EUR", "EUR", 10, 30)
+    assert analytics.convert(db, "EUR", "RON", 10, compare_days=365).earlier_rate is None    # not enough history to compare

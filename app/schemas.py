@@ -203,27 +203,6 @@ class PriceChangeOut(BaseModel):
     change_percent: float | None
 
 
-class VolatilityOut(BaseModel):
-    asset_id: int
-    asset_name: str
-    moves: int
-    ups: int
-    downs: int
-    flat: int
-    avg_abs_change_percent: float | None
-    biggest_rise_percent: float | None
-    biggest_drop_percent: float | None
-
-
-class OhlcOut(BaseModel):
-    bucket: UtcDatetime
-    open: float
-    high: float
-    low: float
-    close: float
-    points: int
-
-
 class MovingAveragePoint(BaseModel):
     recorded_at: UtcDatetime
     price: float
@@ -278,3 +257,28 @@ class ReceivedEventOut(ORM):
     event_type: str
     summary: str
     created_at: UtcDatetime
+
+
+class PositionOut(BaseModel):
+    asset_id: int
+    rate: float | None
+    as_of: UtcDatetime | None
+    window_days: int
+    days_available: int
+    lowest: float | None
+    highest: float | None
+    share_lower: float | None = Field(description="Share (0-1) of the other days in the window with a LOWER rate than today's")
+
+
+class ConvertOut(BaseModel):
+    base: str
+    quote: str
+    amount: float
+    rate: float
+    as_of: UtcDatetime
+    result: float
+    compare_days: int
+    earlier_rate: float | None
+    earlier_as_of: UtcDatetime | None
+    earlier_result: float | None
+    difference: float | None = Field(description="result minus earlier_result: what waiting (or not) changed")

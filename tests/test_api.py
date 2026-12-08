@@ -134,16 +134,11 @@ def test_analytics_endpoints(client, new_asset, record):
     assert (over["current_price"], over["direction"], over["change"], over["is_lowest"]) == (139.99, "down", -110.0, True)
     changes = client.get("/api/v1/analytics/changes", params={"asset_id": aid}).json()
     assert [c["change_percent"] for c in changes] == [-44.0018, 56.2535, -15.7903]
-    vol = client.get("/api/v1/analytics/volatility", params={"asset_id": aid}).json()[0]
-    assert (vol["ups"], vol["downs"]) == (1, 2)
-    candles = client.get(f"/api/v1/assets/{aid}/ohlc").json()
-    assert len(candles) == 4 and candles[0]["bucket"] == "2020-01-04T00:00:00Z"
     sma = client.get(f"/api/v1/assets/{aid}/moving-average", params={"window": 3}).json()
     assert [p["sma"] for p in sma] == [None, None, 199.99, 183.323333]
     assert client.get("/api/v1/analytics/summary").json()[0]["avg_price"] == 184.99
-    assert client.get("/api/v1/assets/999/ohlc").status_code == 404
+    assert client.get("/api/v1/assets/999/position").status_code == 404
     assert client.get(f"/api/v1/assets/{aid}/moving-average", params={"window": 1}).status_code == 422
-    assert client.get(f"/api/v1/assets/{aid}/ohlc", params={"bucket": "week"}).status_code == 422
 
 
 def test_problem_documents_and_request_ids(client):
@@ -240,3 +235,16 @@ def test_openapi_marks_protected_operations_and_leaves_reads_public(client):
     assert spec["paths"]["/api/v1/assets"]["post"]["security"]
     assert "security" not in spec["paths"]["/api/v1/assets"]["get"]
     assert "security" not in spec["paths"]["/health"]["get"]
+
+
+def test_convert_and_position_endpoints(client, new_asset, record):
+    asset = new_asset("EUR/RON")
+    for day, price in enumerate([5.0, 5.1, 5.2], start=1):
+        record(asset["id"], price, datetime(2026, 11, day, 10))
+    r = client.get("/api/v1/convert", params={"from": "EUR", "to": "RON", "amount": 100, "compare_days": 2}).json()
+    assert (r["result"], r["earlier_result"], r["rate"]) == (520.0, 500.0, 5.2) and round(r["difference"], 6) == 20.0
+    assert client.get("/api/v1/convert", params={"from": "USD", "to": "RON"}).status_code == 404
+    assert client.get("/api/v1/convert", params={"from": "eur", "to": "RON"}).status_code == 422
+    assert client.get("/api/v1/convert", params={"from": "EUR", "to": "RON", "amount": 0}).status_code == 422
+    position = client.get(f"/api/v1/assets/{asset['id']}/position", params={"days": 30}).json()
+    assert (position["rate"], position["lowest"], position["highest"], position["share_lower"]) == (5.2, 5.0, 5.2, 1.0)
