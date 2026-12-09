@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
-from app.api.deps import ApiKeyAuth, DB
+from app.api.deps import DB, ApiKeyAuth
 from app.schemas import ErrorLogOut, HealthOut, InfoOut
 from app.services import diagnostics
 
@@ -28,7 +28,7 @@ def health(request: Request, db: DB):
     return JSONResponse(body.model_dump(mode="json"), status_code=200 if up else 503)
 
 
-@router.get("/api/v1/diagnostics/info", response_model=InfoOut, tags=["Diagnostics"])
+@router.get("/api/v1/diagnostics/info", response_model=InfoOut, tags=["Diagnostics"], summary="App version and scheduler state")
 def info(request: Request):
     state = request.app.state
     scheduler = getattr(state, "scheduler", None)
@@ -55,7 +55,6 @@ def metrics(request: Request):
 
 @router.websocket("/ws/prices")
 async def prices_stream(websocket: WebSocket, asset_id: int | None = None):
-    """Live events: {"type": "price.recorded" | "alert.triggered", "data": {...}}. Optional ?asset_id= filter."""
     manager = websocket.app.state.ws_manager
     await manager.connect(websocket, asset_id)
     try:

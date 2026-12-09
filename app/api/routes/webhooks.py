@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Query, Request, Response
 from typing import Annotated
 
-from app.api.deps import ApiKeyAuth, AppSettings, DB
+from fastapi import APIRouter, Query, Request, Response
+
+from app.api.deps import DB, ApiKeyAuth, AppSettings
 from app.schemas import DeliveryOut, WebhookCreate, WebhookCreated, WebhookOut
 from app.services import webhooks
 
@@ -20,12 +21,12 @@ def create_webhook(data: WebhookCreate, response: Response, db: DB, settings: Ap
     return WebhookCreated(**_out(hook).model_dump(), secret=secret)
 
 
-@router.get("", response_model=list[WebhookOut])
+@router.get("", response_model=list[WebhookOut], summary="List webhooks")
 def list_webhooks(db: DB, _key: ApiKeyAuth):
     return [_out(h) for h in webhooks.list_webhooks(db)]
 
 
-@router.delete("/{webhook_id}", status_code=204)
+@router.delete("/{webhook_id}", status_code=204, summary="Delete a webhook")
 def delete_webhook(webhook_id: int, db: DB, _key: ApiKeyAuth):
     webhooks.delete_webhook(db, webhook_id)
     db.commit()

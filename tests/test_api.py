@@ -179,7 +179,7 @@ def test_rate_limit_returns_429_with_retry_after(tmp_path):
         assert limited.headers["content-type"].startswith("application/problem+json")
         assert int(limited.headers["retry-after"]) >= 1 and limited.headers["x-ratelimit-remaining"] == "0"
         assert client.get("/health").status_code == 200
-        assert client.get("/api/v1/assets", headers={"X-API-Key": "someone-else"}).status_code == 200
+        assert client.get("/api/v1/assets", headers={"X-API-Key": "made-up-key"}).status_code == 429
 
 
 def test_unhandled_errors_become_clean_500s_and_are_logged(app, auth):

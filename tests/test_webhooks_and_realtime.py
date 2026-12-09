@@ -1,4 +1,3 @@
-"""Networking tests. They use REAL sockets: a local HTTP server receives the webhooks, and a real WebSocket session."""
 import json
 from datetime import datetime
 
@@ -135,5 +134,3 @@ def test_websocket_can_filter_by_asset(client, auth, new_asset, record):
         _crossing(record, wanted, price=3)
         message = ws.receive_json()
     assert message["data"]["asset_id"] == wanted["id"] and message["data"]["price"] == 3
-
-

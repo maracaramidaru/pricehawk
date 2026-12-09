@@ -1,4 +1,3 @@
-"""Failure handling for calls to other systems: retry with exponential backoff and a circuit breaker."""
 import asyncio
 import time
 from typing import Awaitable, Callable, TypeVar
@@ -6,14 +5,8 @@ from typing import Awaitable, Callable, TypeVar
 T = TypeVar("T")
 
 
+# closed -> open after N failures in a row -> half-open after the cooldown (one trial call)
 class CircuitBreaker:
-    """
-    closed    -> calls flow; `failure_threshold` consecutive failures open the circuit
-    open      -> calls are refused immediately for `cooldown_seconds`
-    half-open -> after the cooldown ONE trial call is allowed; success closes, failure re-opens
-    It protects both sides: we stop hammering a dead endpoint, and we stop waiting on timeouts.
-    """
-
     def __init__(self, failure_threshold: int = 5, cooldown_seconds: float = 60.0, clock: Callable[[], float] = time.monotonic):
         self.failure_threshold = failure_threshold
         self.cooldown_seconds = cooldown_seconds
@@ -59,7 +52,6 @@ async def retry_async(
     should_retry: Callable[[Exception], bool] = lambda exc: True,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> T:
-    """Run `operation` up to `attempts` times, waiting base_delay, 2*base_delay, 4*base_delay... between tries."""
     last_error: Exception | None = None
     for attempt in range(1, attempts + 1):
         try:

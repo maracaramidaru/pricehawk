@@ -1,8 +1,16 @@
-"""SQLAlchemy 2.0 models. Integrity rules live in the database (FKs, UNIQUE, CHECK), not only in Python."""
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -14,7 +22,6 @@ class Base(DeclarativeBase):
 
 
 class Asset(Base):
-    """A currency pair we track, e.g. EUR/RON (source_ref). The name is the pair itself."""
     __tablename__ = "assets"
     __table_args__ = (
         UniqueConstraint("source", "source_ref", name="uq_asset_source_ref"),
@@ -117,7 +124,6 @@ class ErrorLog(Base):
 
 
 class IdempotencyRecord(Base):
-    """Remembers the response of a POST that carried an Idempotency-Key header."""
     __tablename__ = "idempotency_keys"
     __table_args__ = (UniqueConstraint("key", "scope", name="uq_idempotency_key_scope"),)
 
@@ -131,7 +137,6 @@ class IdempotencyRecord(Base):
 
 
 class ReceivedEvent(Base):
-    """A webhook this app received from itself (see services/receiver.py). Only requests with a valid signature are kept."""
     __tablename__ = "received_events"
     __table_args__ = (
         UniqueConstraint("delivery_uuid", name="uq_received_delivery"),

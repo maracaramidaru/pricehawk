@@ -1,7 +1,3 @@
-"""
-Hand-written SQL (bound parameters only). The database does the work: window functions, CTEs, conditional
-aggregation and a view, instead of pulling rows into Python and looping.
-"""
 from datetime import timedelta
 
 from sqlalchemy import DateTime, bindparam, select, text
@@ -10,7 +6,12 @@ from sqlalchemy.orm import Session
 from app.errors import NotFoundError, UnprocessableError
 from app.models import Asset, PricePoint
 from app.schemas import (
-    AssetSummaryOut, ConvertOut, MovingAveragePoint, OverviewItem, PositionOut, PriceChangeOut,
+    AssetSummaryOut,
+    ConvertOut,
+    MovingAveragePoint,
+    OverviewItem,
+    PositionOut,
+    PriceChangeOut,
 )
 
 OVERVIEW_SQL = text("""
@@ -44,7 +45,7 @@ LEFT JOIN ranked cur  ON cur.asset_id  = a.id AND cur.rn  = 1
 LEFT JOIN ranked prev ON prev.asset_id = a.id AND prev.rn = 2
 LEFT JOIN stats s     ON s.asset_id    = a.id
 LEFT JOIN rules ru    ON ru.asset_id   = a.id
-ORDER BY a.id DESC
+ORDER BY a.id
 LIMIT :limit
 """)
 
@@ -136,13 +137,13 @@ def _latest(db: Session, asset_id: int) -> PricePoint | None:
 
 
 def position(db: Session, asset: Asset, days: int) -> PositionOut:
-    """Where today's rate sits among the last `days` days: the database counts the days with a lower rate."""
     latest = _latest(db, asset.id)
     if latest is None:
         return PositionOut(asset_id=asset.id, rate=None, as_of=None, window_days=days, days_available=0, lowest=None, highest=None, share_lower=None)
     row = db.execute(POSITION_SQL.bindparams(bindparam("since", type_=DateTime)), {"asset_id": asset.id, "since": latest.recorded_at - timedelta(days=days), "today": latest.price}).mappings().one()
     available = int(row["days_available"])
-    others = available - 1                                       # today does not count against itself
+    # today does not count against itself
+    others = available - 1
     share = round(int(row["lower_days"]) / others, 4) if others > 0 else None
     return PositionOut(
         asset_id=asset.id, rate=latest.price, as_of=latest.recorded_at, window_days=days, days_available=available,
@@ -151,7 +152,6 @@ def position(db: Session, asset: Asset, days: int) -> PositionOut:
 
 
 def _rate_for(db: Session, base: str, quote: str) -> tuple[Asset, bool]:
-    """The tracked pair that answers base->quote: either BASE/QUOTE itself, or QUOTE/BASE used the other way round."""
     for ref, inverted in ((f"{base}/{quote}", False), (f"{quote}/{base}", True)):
         asset = db.scalar(select(Asset).where(Asset.source == "frankfurter", Asset.source_ref == ref))
         if asset is not None and _latest(db, asset.id) is not None:
@@ -169,7 +169,7 @@ def convert(db: Session, base: str, quote: str, amount: float, compare_days: int
         return 1 / price if inverted else price
 
     rate = oriented(latest.price)
-    # the last rate published on or before the day we compare with (rates are not published at weekends)
+    # last rate on or before that day (no rates at weekends)
     earlier = db.scalar(
         select(PricePoint).where(PricePoint.asset_id == asset.id, PricePoint.recorded_at <= latest.recorded_at - timedelta(days=compare_days))
         .order_by(PricePoint.recorded_at.desc()).limit(1)

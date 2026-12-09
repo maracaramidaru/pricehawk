@@ -1,9 +1,7 @@
-"""Recording prices. Functions here change the database inside the caller's transaction and RETURN the events
-to publish; the caller commits first and publishes after (so listeners never hear about rolled-back data)."""
 import csv
 import io
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -12,9 +10,8 @@ from sqlalchemy.orm import Session
 from app.errors import ConflictError, UnprocessableError
 from app.events import AlertTriggered, EventBus, PriceRecorded
 from app.models import AlertRule, Asset, PricePoint
-from app.schemas import ImportErrorOut, ImportResultOut
 from app.services.alerts import crossed
-from app.timeutil import iso_z, to_utc_naive, utcnow
+from app.timeutil import iso_z, utcnow
 
 FUTURE_TOLERANCE = timedelta(minutes=5)
 
@@ -59,7 +56,7 @@ def record_price(db: Session, asset: Asset, price: float, recorded_at: datetime 
         db.flush()
     except IntegrityError:
         db.rollback()
-        raise ConflictError("A price for this asset already exists at that exact time") from None
+        raise ConflictError("A rate for this pair already exists at that time") from None
 
     result = RecordResult(point=point, previous_price=previous, is_latest=is_latest)
     if not is_latest:
@@ -112,48 +109,14 @@ def export_csv(db: Session, asset_id: int, start: datetime | None, end: datetime
     return buffer.getvalue()
 
 
-def _parse_when(raw: str) -> datetime:
-    raw = raw.strip()
-    if raw.endswith(("Z", "z")):
-        raw = raw[:-1] + "+00:00"
-    return to_utc_naive(datetime.fromisoformat(raw))
-
-
-def import_csv(db: Session, asset: Asset, content: str, max_rows: int) -> ImportResultOut:
-    """Bulk-load history from CSV (header `recorded_at,price`). Valid rows are inserted together; bad rows are reported."""
-    reader = csv.DictReader(io.StringIO(content))
-    fields = {(name or "").strip().lower(): name for name in (reader.fieldnames or [])}
-    time_col = fields.get("recorded_at") or fields.get("date")
-    price_col = fields.get("price")
-    if not time_col or not price_col:
-        raise UnprocessableError("CSV must have a header with the columns: recorded_at,price")
-
+def import_rates(db: Session, asset: Asset, rates: list[tuple[date, float]]) -> tuple[int, int]:
     existing = set(db.scalars(select(PricePoint.recorded_at).where(PricePoint.asset_id == asset.id)).all())
-    errors: list[ImportErrorOut] = []
-    to_add: list[PricePoint] = []
-    skipped = 0
-    now = utcnow()
-    rows = 0
-    for row in reader:
-        rows += 1
-        if rows > max_rows:
-            raise UnprocessableError(f"CSV has more than {max_rows} rows")
-        line = reader.line_num
-        try:
-            when = _parse_when(row[time_col] or "")
-            price = float((row[price_col] or "").strip())
-        except (ValueError, TypeError):
-            errors.append(ImportErrorOut(line=line, error="invalid date or price"))
-            continue
-        if not 0 < price < 1_000_000_000:
-            errors.append(ImportErrorOut(line=line, error="price must be > 0"))
-        elif when > now + FUTURE_TOLERANCE:
-            errors.append(ImportErrorOut(line=line, error="date is in the future"))
-        elif when in existing:
-            skipped += 1
-        else:
+    new = []
+    for day, rate in rates:
+        when = datetime(day.year, day.month, day.day)
+        if when not in existing:
             existing.add(when)
-            to_add.append(PricePoint(asset_id=asset.id, price=price, recorded_at=when))
-    db.add_all(to_add)
+            new.append(PricePoint(asset_id=asset.id, price=rate, recorded_at=when))
+    db.add_all(new)
     db.flush()
-    return ImportResultOut(imported=len(to_add), skipped_duplicates=skipped, errors=errors[:50])
+    return len(new), len(rates) - len(new)

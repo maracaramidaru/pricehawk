@@ -1,4 +1,3 @@
-"""Real exchange rates (Frankfurter). No test here touches the network: a fake HTTP server answers instead."""
 import asyncio
 from datetime import date, datetime
 
@@ -7,16 +6,20 @@ import pytest
 
 from app.cli import add_fx_demo_alerts, backfill_fx_session
 from app.config import Settings
+from app.errors import UnprocessableError
 from app.models import Asset, PricePoint
 from app.scheduler import Scheduler
 from app.sources import (
-    FrankfurterSource, SourceError, SourceRegistry, parse_fx_ref, parse_rate, parse_rates,
+    FrankfurterSource,
+    SourceError,
+    SourceRegistry,
+    parse_fx_ref,
+    parse_rate,
+    parse_rates,
 )
-from app.errors import UnprocessableError
 
 
 def fake_api(payload=None, status=200, calls=None):
-    """An httpx client whose 'server' is this function, so the source is tested exactly as it would run."""
     def handler(request: httpx.Request) -> httpx.Response:
         if calls is not None:
             calls.append(str(request.url))
@@ -42,19 +45,19 @@ def test_answers_that_are_not_a_valid_rate_are_refused():
         with pytest.raises(SourceError):
             parse_rate(bad)
     with pytest.raises(SourceError):
-        parse_rates({"rate": 5.1})          # a list was expected
+        parse_rates({"rate": 5.1})
 
 
 def test_source_returns_the_rate_stamped_with_the_day_of_the_rate():
     async def scenario():
         calls = []
         source = FrankfurterSource(base_url="https://example.test/v2", client=fake_api(RATE, calls=calls))
-        quote = await source.fetch("EUR/RON", None)
+        quote = await source.fetch("EUR/RON")
         await source.aclose()
         return quote, calls
 
     quote, calls = asyncio.run(scenario())
-    assert quote.price == 5.0921 and quote.as_of == datetime(2026, 12, 4)     # the day, not "now"
+    assert quote.price == 5.0921 and quote.as_of == datetime(2026, 12, 4)
     assert calls == ["https://example.test/v2/rate/EUR/RON"]
 
 
@@ -63,17 +66,16 @@ def test_api_failures_become_source_errors_and_open_the_breaker():
         source = FrankfurterSource(client=fake_api(status=503))
         for _ in range(3):
             with pytest.raises(SourceError, match="HTTP 503"):
-                await source.fetch("EUR/RON", None)
+                await source.fetch("EUR/RON")
         assert source.breaker_state == "open"
-        with pytest.raises(SourceError, match="circuit open"):      # now it does not even try
-            await source.fetch("EUR/RON", None)
+        with pytest.raises(SourceError, match="circuit open"):
+            await source.fetch("EUR/RON")
         await source.aclose()
 
     asyncio.run(scenario())
 
 
 def test_polling_twice_for_the_same_day_is_not_a_failure(tmp_path):
-    """The daily rate is the same all day, and on a weekend Friday's rate is returned again."""
     from app.db import init_db, make_engine, make_session_factory
     from app.events import EventBus
     engine = make_engine(f"sqlite:///{tmp_path / 'fx.db'}")
@@ -88,9 +90,9 @@ def test_polling_twice_for_the_same_day_is_not_a_failure(tmp_path):
 
     async def three_polls():
         await scheduler.tick()
-        now[0] = datetime(2026, 12, 5, 12)            # two hours later: the same rate comes back
+        now[0] = datetime(2026, 12, 5, 12)
         await scheduler.tick()
-        now[0] = datetime(2026, 12, 6, 12)            # Sunday: still Friday's rate
+        now[0] = datetime(2026, 12, 6, 12)
         await scheduler.tick()
 
     asyncio.run(three_polls())
@@ -103,7 +105,7 @@ def test_polling_twice_for_the_same_day_is_not_a_failure(tmp_path):
 
 def test_backfill_loads_history_once_and_the_demo_alerts_sit_around_the_latest_rate(db):
     history = [(date(2026, 12, 1), 5.00), (date(2026, 12, 2), 5.02), (date(2026, 12, 3), 5.04)]
-    fetch = lambda base, quote, start, **kwargs: history          # noqa: E731  (a stand-in for the real HTTP call)
+    fetch = lambda base, quote, start, **kwargs: history
     settings = Settings(_env_file=None)
 
     first = backfill_fx_session(db, settings, "EUR/RON", fetch=fetch)
@@ -112,7 +114,7 @@ def test_backfill_loads_history_once_and_the_demo_alerts_sit_around_the_latest_r
     assert (again["created"], again["imported"], again["skipped"]) == (False, 0, 3)
 
     add_fx_demo_alerts(db, "EUR/RON")
-    add_fx_demo_alerts(db, "EUR/RON")                              # a second call adds nothing
+    add_fx_demo_alerts(db, "EUR/RON")
     asset = db.query(Asset).one()
     from app.models import AlertRule
     thresholds = sorted(rule.threshold for rule in db.query(AlertRule).filter_by(asset_id=asset.id))

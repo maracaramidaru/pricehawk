@@ -1,9 +1,3 @@
-"""
-HTTP policy, outermost first:  RequestContext -> CORS -> GZip -> RateLimit -> ConditionalGet -> routes
-  * RequestContext: request id, timing header, access log, metrics, and the safety net for unhandled errors
-  * RateLimit:      token bucket per API key / client IP; 429 + Retry-After
-  * ConditionalGet: ETag + If-None-Match -> 304 Not Modified, so unchanged data is not re-sent
-"""
 import asyncio
 import hashlib
 import logging
@@ -52,8 +46,6 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
 
 
 class RateLimiter:
-    """Token bucket: holds up to `per_minute` tokens, refilled continuously; every request costs one token."""
-
     def __init__(self, per_minute: int, clock: Callable[[], float] = time.monotonic):
         self.capacity = float(per_minute)
         self.rate = per_minute / 60.0
@@ -61,7 +53,6 @@ class RateLimiter:
         self._buckets: dict[str, tuple[float, float]] = {}
 
     def check(self, key: str) -> tuple[bool, int, float]:
-        """Returns (allowed, tokens_left, seconds_until_next_token)."""
         now = self._clock()
         tokens, last = self._buckets.get(key, (self.capacity, now))
         tokens = min(self.capacity, tokens + (now - last) * self.rate)
@@ -80,7 +71,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if limiter is None or not (path.startswith("/api/") or path.startswith("/auth/")):
             return await call_next(request)
-        key = request.headers.get("x-api-key") or (request.client.host if request.client else "unknown")
+        key = request.client.host if request.client else "unknown"
         allowed, remaining, wait = limiter.check(key)
         limit_headers = {"X-RateLimit-Limit": str(int(limiter.capacity)), "X-RateLimit-Remaining": str(remaining)}
         if not allowed:

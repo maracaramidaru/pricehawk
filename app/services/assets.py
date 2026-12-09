@@ -26,7 +26,7 @@ def create_asset(db: Session, data: AssetCreate) -> Asset:
 def get_asset(db: Session, asset_id: int) -> Asset:
     asset = db.get(Asset, asset_id)
     if asset is None:
-        raise NotFoundError(f"Asset {asset_id} does not exist")
+        raise NotFoundError(f"Currency pair {asset_id} does not exist")
     return asset
 
 

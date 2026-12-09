@@ -1,12 +1,12 @@
-from fastapi import APIRouter, Response
+from typing import Annotated
 
-from app.api.deps import ApiKeyAuth, AppSettings, DB, optional_api_key
+from fastapi import APIRouter, Depends, Response
+
+from app.api.deps import DB, ApiKeyAuth, AppSettings, optional_api_key
 from app.errors import UnauthorizedError
+from app.models import ApiKey
 from app.schemas import ApiKeyCreate, ApiKeyCreated, ApiKeyOut
 from app.services import auth
-from fastapi import Depends
-from typing import Annotated
-from app.models import ApiKey
 
 router = APIRouter(prefix="/auth", tags=["API keys"])
 
@@ -23,12 +23,12 @@ def create_key(data: ApiKeyCreate, db: DB, settings: AppSettings, caller: Annota
     return ApiKeyCreated(**ApiKeyOut.model_validate(key).model_dump(), key=raw)
 
 
-@router.get("/keys", response_model=list[ApiKeyOut])
+@router.get("/keys", response_model=list[ApiKeyOut], summary="List API keys")
 def list_keys(db: DB, _key: ApiKeyAuth):
     return auth.list_keys(db)
 
 
-@router.delete("/keys/{key_id}", status_code=204)
+@router.delete("/keys/{key_id}", status_code=204, summary="Revoke an API key")
 def revoke_key(key_id: int, db: DB, _key: ApiKeyAuth):
     auth.revoke_key(db, key_id)
     db.commit()

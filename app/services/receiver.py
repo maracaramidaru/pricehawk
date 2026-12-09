@@ -1,7 +1,3 @@
-"""
-The receiving end of our own webhooks. Anyone can POST to /hooks/receive, so nothing is trusted until the signature
-checks out: the same rule a customer's server would apply to us. Valid requests are stored (the newest KEEP rows).
-"""
 import hashlib
 import hmac
 import json
@@ -23,7 +19,6 @@ KEEP = 200
 
 
 def receiver_secret(settings: Settings) -> str:
-    """The shared secret of the built-in webhook. Derived from SECRET_KEY, so it needs no extra setting or storage."""
     return hmac.new(settings.secret_key.encode(), b"ratehawk-receiver", hashlib.sha256).hexdigest()[:48]
 
 
@@ -37,7 +32,7 @@ def summarize(event_type: str, data: dict) -> str:
 
 
 def accept(db: Session, settings: Settings, *, body: bytes, timestamp: str | None, signature: str | None) -> bool:
-    """Verify and store one delivery. Returns False when it was a repeat of one we already have (retries are harmless)."""
+    # anyone can call this endpoint, so nothing is trusted before the signature is checked
     if len(body) > MAX_BODY_BYTES:
         raise UnprocessableError("Body is larger than 64 KB")
     if not timestamp or not signature or not verify_signature(receiver_secret(settings), timestamp, body, signature):
@@ -67,7 +62,6 @@ def list_received(db: Session, limit: int) -> list[ReceivedEvent]:
 
 
 def ensure_receiver_webhook(db: Session, settings: Settings) -> bool:
-    """Registers our own /hooks/receive as a webhook for alerts (once). Same address checks as any other webhook."""
     if not settings.public_url:
         return False
     url = settings.public_url.rstrip("/") + "/hooks/receive"

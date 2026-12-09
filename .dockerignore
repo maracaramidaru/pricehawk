@@ -1,5 +1,3 @@
-# Keeps the build context small and, above all, keeps secrets and local data OUT of the image.
-# NOTE: unlike .gitignore, a pattern without "**/" only matches in the project root.
 **/.env
 **/*.db
 **/*.db-wal
@@ -9,10 +7,8 @@
 **/__pycache__
 **/*.pyc
 **/.pytest_cache
-**/node_modules
 .git
 .github
-tests/ui_check
 Dockerfile
 docker-compose.yml
 *.md
