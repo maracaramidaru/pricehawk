@@ -1,4 +1,3 @@
-"""Application factory: builds a fully wired app from Settings. Tests build their own with a temp database."""
 import asyncio
 import contextlib
 import logging
@@ -15,32 +14,36 @@ from app.cli import add_fx_demo_alerts, backfill_fx_session
 from app.config import DEFAULT_SECRET, Settings
 from app.db import init_db, make_engine, make_session_factory
 from app.events import AlertTriggered, EventBus, PriceRecorded
-from app.services import auth as auth_service
-from app.services import receiver as receiver_service
 from app.metrics import Metrics
-from app.middleware import ConditionalGetMiddleware, RateLimiter, RateLimitMiddleware, RequestContextMiddleware
+from app.middleware import (
+    ConditionalGetMiddleware,
+    RateLimiter,
+    RateLimitMiddleware,
+    RequestContextMiddleware,
+)
 from app.problems import register_handlers
 from app.realtime import ConnectionManager
 from app.scheduler import Scheduler
+from app.services import auth as auth_service
+from app.services import receiver as receiver_service
 from app.services.webhooks import WebhookDispatcher
 from app.sources import SourceRegistry, build_sources
 
 DESCRIPTION = """
-Track real **exchange rates** (EUR/RON, USD/RON, ...), get **alerts** when a rate crosses a threshold,
-stream changes over **WebSocket**, receive **signed webhooks**, and explore the history with **SQL analytics**.
-Write endpoints need an `X-API-Key` header; reads are public.
+Real exchange rates (EUR/RON, USD/RON, ...): history, converter, alerts, live updates over WebSocket and signed
+webhooks. Reading is public; changing data needs an `X-API-Key` header.
 """
 
 
 def _seed_fx_demo(session_factory, settings: Settings) -> None:
-    """Real exchange rates for the public demo. Needs the network, so a failure only costs the demo some data."""
     log = logging.getLogger("pricehawk")
     for pair in settings.demo_fx_pair_list:
         try:
             with session_factory() as db:
                 backfill_fx_session(db, settings, pair)
                 add_fx_demo_alerts(db, pair)
-        except Exception as exc:                       # a demo must start even when the rates API is down
+        except Exception as exc:
+            # a failed history load must not stop the demo from starting
             log.warning("could not load exchange-rate history for %s: %s", pair, exc)
 
 
@@ -72,13 +75,14 @@ def create_app(
             with session_factory() as db:
                 receiver_service.ensure_receiver_webhook(db, settings)
             if settings.demo_fx_pair_list:
-                fx_task = asyncio.create_task(_seed_fx_demo_async(session_factory, settings))   # does not delay startup
+                fx_task = asyncio.create_task(_seed_fx_demo_async(session_factory, settings))
         if settings.secret_key == DEFAULT_SECRET:
             logging.getLogger('pricehawk').warning('SECRET_KEY is the default value: set your own in .env (API key hashes depend on it)')
         bus.bind_loop(asyncio.get_running_loop())
         client = http_client or httpx.AsyncClient(
             timeout=httpx.Timeout(settings.http_timeout_seconds, connect=3.0),
-            follow_redirects=False,      # a 302 to an internal address would bypass the SSRF check
+            # no redirects: a 302 to an internal address would skip the address check
+            follow_redirects=False,
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
         )
         dispatcher = WebhookDispatcher(session_factory, client, settings)

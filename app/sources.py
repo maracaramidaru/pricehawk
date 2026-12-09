@@ -1,10 +1,3 @@
-"""
-Where exchange rates come from (Strategy pattern). The scheduler only knows the `PriceSource` protocol, so another
-provider is one class plus one line in `build_sources`.
-
-One source ships: `frankfurter`, real exchange rates from the free Frankfurter API (frankfurter.dev). It is an external
-system we do not control, so it has a timeout, a circuit breaker and strict validation of what it returns.
-"""
 import math
 import re
 from dataclasses import dataclass
@@ -16,6 +9,7 @@ import httpx
 from app.errors import UnprocessableError
 from app.resilience import CircuitBreaker
 
+
 @dataclass(frozen=True)
 class Quote:
     price: float
@@ -23,13 +17,13 @@ class Quote:
 
 
 class SourceError(Exception):
-    """A source could not produce a rate. The scheduler records it and retries with backoff."""
+    pass
 
 
 class PriceSource(Protocol):
     name: str
 
-    async def fetch(self, ref: str | None, last_price: float | None) -> Quote: ...
+    async def fetch(self, ref: str | None) -> Quote: ...
 
 
 _FX_REF = re.compile(r"^([A-Z]{3})/([A-Z]{3})$")
@@ -37,7 +31,6 @@ DEFAULT_FRANKFURTER_URL = "https://api.frankfurter.dev/v2"
 
 
 def parse_fx_ref(ref: str | None) -> tuple[str, str]:
-    """'EUR/RON' -> ('EUR', 'RON'): the price of one unit of the first currency, in the second."""
     match = _FX_REF.match(ref or "")
     if not match:
         raise UnprocessableError("frankfurter source_ref must look like 'EUR/RON' (base/quote, 3-letter codes)")
@@ -48,7 +41,6 @@ def parse_fx_ref(ref: str | None) -> tuple[str, str]:
 
 
 def _valid_rate(value: object) -> float:
-    """The API is outside our control: accept only a finite number > 0 (bool is a number in Python, so exclude it)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
         raise SourceError(f"Frankfurter returned an invalid rate: {value!r}")
     return float(value)
@@ -62,26 +54,18 @@ def _valid_day(value: object) -> date:
 
 
 def parse_rate(payload: object) -> tuple[date, float]:
-    """One rate object, as returned by GET /v2/rate/{base}/{quote}: {"date": ..., "base": ..., "quote": ..., "rate": ...}."""
     if not isinstance(payload, dict):
         raise SourceError("Frankfurter returned an unexpected response shape")
     return _valid_day(payload.get("date")), _valid_rate(payload.get("rate"))
 
 
 def parse_rates(payload: object) -> list[tuple[date, float]]:
-    """A list of rate objects, as returned by GET /v2/rates. Bad rows are an error, not silently skipped."""
     if not isinstance(payload, list):
         raise SourceError("Frankfurter returned an unexpected response shape")
     return sorted(parse_rate(item) for item in payload)
 
 
 class FrankfurterSource:
-    """
-    Real exchange rates. The reference rate is published once per working day, so:
-    * the quote is stamped with the day of the rate (00:00 UTC), not with "now". Asking twice on the same day gives the
-      same timestamp, which the database refuses as a duplicate; the scheduler treats that as "nothing new".
-    * on weekends and holidays the API simply answers with the last working day's rate, which is the same case.
-    """
     name = "frankfurter"
 
     def __init__(
@@ -98,7 +82,7 @@ class FrankfurterSource:
     def breaker_state(self) -> str:
         return self._breaker.state
 
-    async def fetch(self, ref: str | None, last_price: float | None) -> Quote:
+    async def fetch(self, ref: str | None) -> Quote:
         base, quote = parse_fx_ref(ref)
         if not self._breaker.allow():
             raise SourceError("Frankfurter is temporarily skipped after repeated failures (circuit open)")
@@ -108,11 +92,11 @@ class FrankfurterSource:
             self._breaker.record_failure()
             raise
         self._breaker.record_success()
+        # stamped with the day of the rate, not with the current time
         return Quote(price=rate, as_of=datetime(day.year, day.month, day.day))
 
     async def _get_rate(self, base: str, quote: str) -> tuple[date, float]:
         if self._client is None:
-            # redirects stay off: the address is ours (settings), so there is no reason to follow one
             self._client = httpx.AsyncClient(timeout=self._timeout, follow_redirects=False)
         params = {"providers": self._providers} if self._providers else None
         try:
@@ -137,7 +121,6 @@ def fetch_fx_history(
     base: str, quote: str, start: date, *, base_url: str = DEFAULT_FRANKFURTER_URL, providers: str = "",
     timeout: float = 20.0, client: httpx.Client | None = None,
 ) -> list[tuple[date, float]]:
-    """Daily rates from `start` until today (one request). Used by the backfill command, which is not time-critical."""
     params = {"from": start.isoformat(), "base": base, "quotes": quote}
     if providers:
         params["providers"] = providers
@@ -165,13 +148,12 @@ class SourceRegistry:
         try:
             return self._sources[name]
         except KeyError:
-            raise SourceError(f"no price source named '{name}'") from None
+            raise SourceError(f"no rate source named '{name}'") from None
 
     def names(self) -> list[str]:
         return sorted(self._sources)
 
     async def aclose(self) -> None:
-        """Release network resources held by sources (called when the app shuts down)."""
         for source in self._sources.values():
             closer = getattr(source, "aclose", None)
             if closer is not None:
@@ -179,7 +161,7 @@ class SourceRegistry:
 
 
 def build_sources(settings=None) -> SourceRegistry:
-    from app.config import Settings          # imported here: config has no reason to depend on sources
+    from app.config import Settings
     settings = settings or Settings(_env_file=None)
     return SourceRegistry({
         "frankfurter": FrankfurterSource(

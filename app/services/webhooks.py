@@ -1,9 +1,3 @@
-"""
-Outgoing webhooks. Each request is signed so the receiver can prove it came from us and was not replayed:
-    X-PriceHawk-Signature: sha256=HMAC_SHA256(secret, "<timestamp>.<raw body>")
-Delivery is retried with exponential backoff on network errors / 5xx / 429, and a per-webhook circuit breaker
-stops us from hammering an endpoint that is down.
-"""
 import asyncio
 import hashlib
 import hmac
@@ -73,7 +67,6 @@ def sign(secret: str, timestamp: int | str, body: bytes) -> str:
 
 
 def verify_signature(secret: str, timestamp: str, body: bytes, header: str, *, tolerance_seconds: int = 300, now: float | None = None) -> bool:
-    """What a RECEIVER should do: constant-time compare + reject old timestamps (replay protection)."""
     try:
         age = abs((now if now is not None else time.time()) - int(timestamp))
     except ValueError:
@@ -140,7 +133,7 @@ class WebhookDispatcher:
         started = time.monotonic()
         attempts, status, error, success = 0, None, None, False
 
-        # Checked on EVERY delivery, not only at registration: DNS can change after the URL was accepted.
+        # checked at every delivery, the DNS can change after the URL was accepted
         blocked = await asyncio.to_thread(self._blocked_reason, url)
         if blocked:
             error = f"blocked target: {blocked}"

@@ -9,24 +9,19 @@ services:
     ports:
       - "8000:8000"
     environment:
-      # Put your own values in a file named .env next to this one (see .env.example); Compose reads it automatically.
       SECRET_KEY: ${SECRET_KEY:-change-me-in-.env}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-true}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
-      # SSRF protection: webhooks may only target PUBLIC addresses. To test with a receiver running on your own
-      # computer (http://host.docker.internal:9000/hook) put WEBHOOK_ALLOW_PRIVATE_TARGETS=true in your .env file.
       WEBHOOK_ALLOW_PRIVATE_TARGETS: ${WEBHOOK_ALLOW_PRIVATE_TARGETS:-false}
     volumes:
-      - pricehawk-data:/data          # the SQLite database survives container restarts and rebuilds
-    # Inside a container, 127.0.0.1 is the container itself. To call something running on YOUR computer
-    # (for example a webhook receiver) use http://host.docker.internal:<port>/...
+      - pricehawk-data:/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
   tests:
-    profiles: ["test"]                # only runs when asked:  docker compose --profile test run --rm tests
+    profiles: ["test"]
     build:
       context: .
       target: test

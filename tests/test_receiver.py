@@ -1,4 +1,3 @@
-"""The built-in receiver: our own signed webhooks come back to us, are verified, stored and shown."""
 import json
 import time
 from datetime import datetime
@@ -55,7 +54,6 @@ def test_a_valid_signature_on_something_that_is_not_an_event_is_a_clean_422(app,
 
 
 def test_the_whole_chain_rate_alert_signed_webhook_receiver(tmp_path):
-    """A new rate crosses an alert: the app signs a webhook, sends it to its own address and shows it as verified."""
     holder = {}
 
     async def to_the_app(request: httpx.Request) -> httpx.Response:
@@ -93,7 +91,7 @@ def test_the_built_in_webhook_is_registered_once(tmp_path):
     key = "phk_" + "a" * 40
     settings = make_settings(tmp_path, demo_mode=True, public_url="http://rates.test/", bootstrap_api_key=key)
     assert _hook_urls(settings) == ["http://rates.test/hooks/receive"]
-    assert _hook_urls(settings) == ["http://rates.test/hooks/receive"]       # a restart does not add a second one
+    assert _hook_urls(settings) == ["http://rates.test/hooks/receive"]
 
 
 def test_the_built_in_webhook_obeys_the_same_address_rules_as_any_other(tmp_path):

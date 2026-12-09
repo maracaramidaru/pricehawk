@@ -14,7 +14,6 @@ TOUCH_INTERVAL = timedelta(seconds=60)
 
 
 def hash_key(secret_key: str, raw_key: str) -> str:
-    """Keyed hash (HMAC-SHA256). Keys are long random tokens, so a fast hash is right; for passwords use argon2/bcrypt."""
     return hmac.new(secret_key.encode(), raw_key.encode(), hashlib.sha256).hexdigest()
 
 
@@ -30,7 +29,6 @@ MIN_BOOTSTRAP_KEY_LENGTH = 32
 
 
 def ensure_bootstrap_key(db: Session, secret_key: str, raw: str) -> bool:
-    """Make sure the operator-chosen key exists (stored hashed, like every key). Returns True if it was created."""
     if len(raw) < MIN_BOOTSTRAP_KEY_LENGTH:
         raise ValueError(f"BOOTSTRAP_API_KEY must be at least {MIN_BOOTSTRAP_KEY_LENGTH} characters")
     key_hash = hash_key(secret_key, raw)

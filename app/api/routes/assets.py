@@ -4,16 +4,22 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Header, Query, Request, Response
 from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import ApiKeyAuth, DB
+from app.api.deps import DB, ApiKeyAuth
 from app.errors import UnprocessableError
-from app.schemas import AssetCreate, AssetOut, AssetPage, AssetUpdate, PricePage, UtcDatetime
+from app.schemas import (
+    AssetCreate,
+    AssetOut,
+    AssetPage,
+    AssetUpdate,
+    PricePage,
+    UtcDatetime,
+)
 from app.services import assets, idempotency, prices
 
 router = APIRouter(prefix="/api/v1/assets", tags=["Currency pairs & rates"])
 
 
 def _link_header(request: Request, total: int, limit: int, offset: int) -> str | None:
-    """RFC 8288 pagination links, so clients can follow `next` without building URLs."""
     def url(new_offset: int) -> str:
         params = {**dict(request.query_params), "limit": limit, "offset": new_offset}
         return f"{request.url.path}?{urlencode(params)}"
@@ -65,12 +71,12 @@ def list_assets(
     return AssetPage(items=items, total=total, limit=limit, offset=offset)
 
 
-@router.get("/{asset_id}", response_model=AssetOut)
+@router.get("/{asset_id}", response_model=AssetOut, summary="One tracked pair")
 def get_asset(asset_id: int, db: DB):
     return assets.get_asset(db, asset_id)
 
 
-@router.patch("/{asset_id}", response_model=AssetOut)
+@router.patch("/{asset_id}", response_model=AssetOut, summary="Change how often a pair is checked")
 def update_asset(asset_id: int, data: AssetUpdate, db: DB, _key: ApiKeyAuth):
     asset = assets.update_asset(db, assets.get_asset(db, asset_id), data)
     db.commit()

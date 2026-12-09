@@ -1,4 +1,3 @@
-"""Minimal in-process metrics in the Prometheus text exposition format (GET /metrics)."""
 import threading
 from collections import defaultdict
 

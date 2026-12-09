@@ -1,4 +1,3 @@
-"""Demo mode: a hosting plan with an ephemeral disk starts from an empty database after every restart."""
 from datetime import date, timedelta
 
 from fastapi.testclient import TestClient

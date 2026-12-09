@@ -1,9 +1,3 @@
-"""
-Admin commands (run from the project folder):
-    python -m app.cli create-key [--name NAME]     print a new API key (works even when keys already exist)
-    python -m app.cli backfill-fx --pair EUR/RON [--pair USD/RON] [--days 365]
-                                                   track real exchange rates and load their history (safe to re-run)
-"""
 import argparse
 from datetime import date, timedelta
 from typing import Callable
@@ -16,6 +10,7 @@ from app.db import init_db, make_engine, make_session_factory
 from app.models import AlertRule, Asset, PricePoint
 from app.services import auth, prices
 from app.sources import fetch_fx_history, parse_fx_ref
+
 
 def _session(settings: Settings) -> Session:
     engine = make_engine(settings.database_url)
@@ -34,11 +29,6 @@ FxFetcher = Callable[..., list[tuple[date, float]]]
 
 
 def backfill_fx_session(db: Session, settings: Settings, pair: str, days: int = 365, fetch: FxFetcher | None = None) -> dict:
-    """
-    Make sure the pair ("EUR/RON") is tracked and load its daily history. Safe to run again: days that are already
-    stored are skipped, and the history is silent (no alerts or live events for the past).
-    `fetch` is a parameter so tests can run without the network.
-    """
     base, quote = parse_fx_ref(pair)
     asset = db.scalar(select(Asset).where(Asset.source == "frankfurter", Asset.source_ref == pair))
     created = asset is None
@@ -53,14 +43,12 @@ def backfill_fx_session(db: Session, settings: Settings, pair: str, days: int = 
         base, quote, date.today() - timedelta(days=days),
         base_url=settings.frankfurter_base_url, providers=settings.frankfurter_providers,
     )
-    csv_text = "recorded_at,price\n" + "".join(f"{day.isoformat()}T00:00:00Z,{rate}\n" for day, rate in rates)
-    result = prices.import_csv(db, asset, csv_text, max_rows=settings.max_import_rows)
+    imported, skipped = prices.import_rates(db, asset, rates)
     db.commit()
-    return {"pair": pair, "created": created, "imported": result.imported, "skipped": result.skipped_duplicates}
+    return {"pair": pair, "created": created, "imported": imported, "skipped": skipped}
 
 
 def add_fx_demo_alerts(db: Session, pair: str) -> None:
-    """Two alerts a little above and below the latest rate, so the demo has something to trigger. Only if none exist."""
     asset = db.scalar(select(Asset).where(Asset.source == "frankfurter", Asset.source_ref == pair))
     if asset is None or db.scalar(select(AlertRule).where(AlertRule.asset_id == asset.id)):
         return

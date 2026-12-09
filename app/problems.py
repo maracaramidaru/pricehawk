@@ -1,4 +1,3 @@
-"""Errors are returned as RFC 9457 `application/problem+json` documents, with the request id for support."""
 import asyncio
 import logging
 

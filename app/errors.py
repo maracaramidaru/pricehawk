@@ -1,6 +1,3 @@
-"""Domain errors. Services raise these; they never import FastAPI. `problems.py` maps them to HTTP responses."""
-
-
 class DomainError(Exception):
     status_code = 400
     title = "Bad Request"

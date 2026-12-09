@@ -8,11 +8,7 @@ from app.services.assets import get_asset
 
 
 def crossed(direction: str, threshold: float, previous: float | None, current: float) -> bool:
-    """
-    Edge-triggered: an alert fires when the price CROSSES the threshold, not on every price while beyond it.
-    It re-arms on its own once the price goes back to the other side. With no previous price, "already
-    beyond the threshold" counts as a crossing.
-    """
+    # fires when the rate crosses the line, not on every value after it
     if direction == "below":
         return current <= threshold and (previous is None or previous > threshold)
     return current >= threshold and (previous is None or previous < threshold)

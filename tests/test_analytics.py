@@ -1,4 +1,3 @@
-"""Every expected number below was computed by hand, not by the code under test."""
 from datetime import datetime
 
 import pytest
@@ -34,8 +33,8 @@ def test_overview_current_previous_direction_and_alerts(db, asset):
         AlertRule(asset_id=asset.id, direction="below", threshold=150),
         AlertRule(asset_id=asset.id, direction="above", threshold=200),
     ])
-    empty = make_asset(db, name="no prices yet")
-    single = make_asset(db, name="single", series=[7.0])
+    make_asset(db, name="no prices yet")
+    make_asset(db, name="single", series=[7.0])
     db.commit()
     items = {i.name: i for i in analytics.overview(db)}
     a = items[asset.name]
@@ -47,7 +46,6 @@ def test_overview_current_previous_direction_and_alerts(db, asset):
 
 
 def test_queries_over_all_assets_never_compare_prices_of_different_assets(db, asset):
-    """Without PARTITION BY asset_id, LAG would pair a price with another asset's price. Needs the unfiltered call."""
     other = make_asset(db, name="other", series=[10.0, 20.0])
     by_asset = {}
     for row in analytics.changes(db, None, limit=50):
@@ -66,10 +64,10 @@ def _rates(db, ref, values, start=datetime(2026, 9, 1)):
 
 
 def test_position_counts_the_days_with_a_lower_rate(db):
-    asset = _rates(db, "EUR/RON", [5.0, 5.2, 5.1, 4.9, 5.15])         # today 5.15: lower on 3 of the other 4 days
+    asset = _rates(db, "EUR/RON", [5.0, 5.2, 5.1, 4.9, 5.15])
     result = analytics.position(db, asset, days=90)
     assert (result.rate, result.lowest, result.highest, result.days_available, result.share_lower) == (5.15, 4.9, 5.2, 5, 0.75)
-    narrow = analytics.position(db, asset, days=2)                     # only the last 3 days count: 5.1, 4.9, 5.15
+    narrow = analytics.position(db, asset, days=2)
     assert (narrow.days_available, narrow.share_lower) == (3, 1.0)
 
 
@@ -80,7 +78,7 @@ def test_position_without_enough_history(db):
 
 
 def test_convert_uses_the_latest_rate_and_compares_with_n_days_ago(db):
-    _rates(db, "EUR/RON", [5.00] * 10 + [5.10] * 10 + [5.20] * 11)    # 31 days; day 30 (30 days before the last) is 5.00
+    _rates(db, "EUR/RON", [5.00] * 10 + [5.10] * 10 + [5.20] * 11)
     result = analytics.convert(db, "EUR", "RON", 500, compare_days=30)
     assert (result.rate, result.result, result.earlier_rate, result.earlier_result) == (5.20, 2600.0, 5.0, 2500.0)
     assert round(result.difference, 6) == 100.0
@@ -98,4 +96,4 @@ def test_convert_refuses_what_it_cannot_answer(db):
         analytics.convert(db, "USD", "RON", 10, 30)
     with pytest.raises(UnprocessableError):
         analytics.convert(db, "EUR", "EUR", 10, 30)
-    assert analytics.convert(db, "EUR", "RON", 10, compare_days=365).earlier_rate is None    # not enough history to compare
+    assert analytics.convert(db, "EUR", "RON", 10, compare_days=365).earlier_rate is None

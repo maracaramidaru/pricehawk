@@ -1,10 +1,3 @@
-"""
-A tiny in-process event bus (Observer pattern).
-
-Writing a price is a *synchronous* database change; telling the world about it (WebSocket clients,
-webhooks) is *asynchronous* best-effort work. The service publishes an event and does not know who listens.
-Sync endpoints run in a thread pool, so handlers are marshalled onto the main event loop.
-"""
 import asyncio
 import concurrent.futures
 import logging
@@ -73,14 +66,12 @@ class EventBus:
             logger.exception("event handler %s failed", getattr(handler, "__qualname__", handler))
 
     def wait_idle(self, timeout: float = 5.0) -> bool:
-        """Block (from a non-loop thread) until all handlers finished. Used by tests."""
         pending = list(self._pending)
         done, not_done = concurrent.futures.wait(pending, timeout=timeout)
         return not not_done
 
 
 def event_to_dict(event: object) -> dict:
-    """JSON-friendly view of an event (datetimes become ISO-8601 UTC strings)."""
     from app.timeutil import iso_z
 
     data = asdict(event)

@@ -1,8 +1,14 @@
+import http.server
+import threading
+import time
 from datetime import datetime
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app.config import Settings
 from app.db import init_db, make_engine, make_session_factory
+from app.factory import create_app
 from app.models import Asset, PricePoint
 from app.services import prices
 
@@ -24,7 +30,6 @@ def db(engine):
 
 
 def make_asset(db, name="Test asset", source_ref=None, series=None, hour=10):
-    """A currency pair straight in the database (no network). source_ref defaults to the name so it stays unique."""
     asset = Asset(name=name, source="frankfurter", source_ref=source_ref or name, quote_currency="RON")
     db.add(asset)
     db.flush()
@@ -39,22 +44,15 @@ def asset(db):
     return make_asset(db, series=SERIES)
 
 
-import http.server
-import json
-import threading
-import time
 
-from fastapi.testclient import TestClient
 
-from app.config import Settings
-from app.factory import create_app
 
 
 def make_settings(tmp_path, **overrides) -> Settings:
     values = dict(
         database_url=f"sqlite:///{tmp_path / 'api.db'}", secret_key="test-secret", scheduler_enabled=False,
         rate_limit_enabled=False, webhook_backoff_seconds=0.0, webhook_max_attempts=3,
-        webhook_allow_private_targets=True,       # the tests' receivers live on 127.0.0.1; test_security turns this off
+        webhook_allow_private_targets=True,
         demo_mode=False, demo_fx_pairs="", public_url="",
     )
     values.update(overrides)
@@ -84,7 +82,6 @@ PAIRS = ["EUR/RON", "USD/RON", "GBP/RON", "CHF/RON", "EUR/USD", "EUR/GBP", "USD/
 
 @pytest.fixture
 def new_asset(client, auth):
-    """Creates a tracked pair over the API; without arguments each call takes the next pair from PAIRS."""
     counter = iter(PAIRS)
 
     def _create(pair=None, **fields):
@@ -97,7 +94,6 @@ def new_asset(client, auth):
 
 @pytest.fixture
 def record(app):
-    """Stores a rate the way the scheduler does (service layer + live events), for tests that need data over time."""
     def _record(asset_id, price, when=None):
         with app.state.session_factory() as db:
             result = prices.record_price(db, db.get(Asset, asset_id), price, when)
@@ -108,8 +104,6 @@ def record(app):
 
 
 class Receiver:
-    """A real HTTP server on a random local port that records what it receives (stands in for a webhook consumer)."""
-
     def __init__(self):
         self.requests: list[dict] = []
         self.status = 200

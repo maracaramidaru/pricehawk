@@ -1,4 +1,3 @@
-"""WebSocket fan-out: an event-bus subscriber that pushes events to connected browsers."""
 import asyncio
 import logging
 

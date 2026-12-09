@@ -227,8 +227,7 @@ const mine = {
   save(value) { try { localStorage.setItem(MINE, JSON.stringify(value)); } catch (e) { } },
 };
 
-// The visitor's own threshold. Rates are published once a day, so instead of waiting on the page we look at the days
-// stored since the threshold was set: "since your last visit, the rate crossed your line on <day>".
+// the threshold is checked against the stored days at every visit
 async function checkMine(refs) {
   const rule = mine.all()[refs.name.textContent];
   refs.mineClear.hidden = !rule; refs.mineBtn.textContent = rule ? "Schimbă pragul" : "Salvează pragul";
@@ -236,16 +235,16 @@ async function checkMine(refs) {
   if (!rule) return;
   const label = `${rule.direction === "above" ? "peste" : "sub"} ${fmt(rule.threshold)}`;
   try {
-    const page = await http(`/assets/${refs.id}/prices?limit=400`);          // newest first
+    const page = await http(`/assets/${refs.id}/prices?limit=400`);
     const since = parseUtc(rule.since);
     const crossed = (price) => (rule.direction === "above" ? price >= rule.threshold : price <= rule.threshold);
-    const hit = page.items.filter((p) => parseUtc(p.recorded_at) > since && crossed(p.price)).pop();   // the first day it happened
+    const hit = page.items.filter((p) => parseUtc(p.recorded_at) > since && crossed(p.price)).pop();
     if (hit) {
       const day = parseUtc(hit.recorded_at).toLocaleDateString("ro-RO", { dateStyle: "medium", timeZone: "UTC" });
-      refs.mineStatus.className = "hit"; refs.mineStatus.textContent = `🎯 Pragul tău (${label}) a fost trecut pe ${day}: ${fmt(hit.price)}`;
+      refs.mineStatus.className = "hit"; refs.mineStatus.textContent = `Pragul tău (${label}) a fost trecut pe ${day}: ${fmt(hit.price)}`;
       if (!rule.notified) {
         const all = mine.all(); if (all[refs.name.textContent]) { all[refs.name.textContent].notified = true; mine.save(all); }
-        toast(`🎯 ${refs.name.textContent}: pragul tău (${label}) a fost trecut`, "alert", 12000);
+        toast(`${refs.name.textContent}: pragul tău (${label}) a fost trecut`, "alert", 12000);
         try { if ("Notification" in window && Notification.permission === "granted") new Notification("RateHawk", { body: `${refs.name.textContent} a trecut pragul tău (${label}).` }); } catch (e) { }
       }
     } else {
@@ -279,7 +278,7 @@ function createCard(item) {
   refs.pos = el("div", "pos"); refs.posText = el("div"); refs.bar = el("div", "bar"); refs.marker = document.createElement("i");
   refs.bar.append(refs.marker); refs.pos.append(refs.posText, refs.bar);
 
-  // personal threshold: lives in this browser only (no accounts), checked against the stored history at every visit
+  // personal threshold, kept in this browser only
   refs.mine = el("div", "mine");
   refs.mineDir = el("select"); refs.mineDir.append(new Option("anunță-mă peste", "above"), new Option("anunță-mă sub", "below"));
   refs.mineThr = el("input"); refs.mineThr.type = "number"; refs.mineThr.step = "any"; refs.mineThr.min = "0"; refs.mineThr.placeholder = "prag";
@@ -368,13 +367,13 @@ function updateCard(entry, item) {
   if (previous !== undefined && previous !== "" && String(item.current_price) !== previous) { entry.el.classList.add("flash"); setTimeout(() => entry.el.classList.remove("flash"), 700); }
   r.badges.replaceChildren(changeBadge(item));
   if (item.is_lowest) r.badges.append(el("span", "badge low", "cel mai mic curs din istoric"));
-  if (item.alerts_met > 0) r.badges.append(el("span", "badge met", `🎯 ${item.alerts_met} alertă îndeplinită`));
+  if (item.alerts_met > 0) r.badges.append(el("span", "badge met", `${item.alerts_met} alertă îndeplinită`));
   r.meta.replaceChildren(el("span", "", `actualizat ${ago(item.last_price_at)}`), el("span", "", `${item.points} puncte`));
   if (item.points >= 2) r.meta.append(el("span", "", `min ${fmt(item.min_price)}`), el("span", "", `max ${fmt(item.max_price)}`));
   r.rules.replaceChildren();
   (rulesByAsset[item.id] || []).forEach((rule) => {
     const met = item.current_price !== null && (rule.direction === "below" ? item.current_price <= rule.threshold : item.current_price >= rule.threshold);
-    const chip = el("span", "rule" + (met ? " met" : ""), `${met ? "🎯 " : ""}${rule.direction === "below" ? "sub" : "peste"} ${fmt(rule.threshold)}`);
+    const chip = el("span", "rule" + (met ? " met" : ""), `${rule.direction === "below" ? "sub" : "peste"} ${fmt(rule.threshold)}`);
     const x = el("button", "", "✕"); x.title = "Șterge alerta";
     x.addEventListener("click", async () => { try { await http(`/alerts/${rule.id}`, { method: "DELETE", auth: true }); await load(); } catch (e) { toast(e.message, "error"); } });
     chip.append(x); r.rules.append(chip);
@@ -401,7 +400,7 @@ async function loadReceived() {
       line.append(el("span", "", `${ago(item.created_at)} · ${item.summary}`), el("span", "badge new", "semnătură verificată"));
       box.append(line);
     }
-  } catch (e) { /* the panel is optional: the cards above keep working */ }
+  } catch (e) { }
 }
 $("#test-hook").addEventListener("click", async () => {
   try {
@@ -444,7 +443,7 @@ function runConvert() {
 }
 ["#c-amount", "#c-from", "#c-to"].forEach((s) => $(s).addEventListener("input", runConvert));
 
-let loading = false, again = false;
+let loading = false, again = false, emptyTimer;
 async function load() {
   if (loading) { again = true; return; }
   loading = true;
@@ -460,7 +459,14 @@ async function load() {
       updateCard(entry, item);
       if (list.children[index] !== entry.el) list.insertBefore(entry.el, list.children[index] || null);
     });
-    if (!items.length) list.append(el("div", "empty", "Nu urmărești nicio pereche încă. Adaugă una mai sus (ex. EUR/RON) sau rulează în terminal: python -m app.cli backfill-fx --pair EUR/RON"));
+    clearTimeout(emptyTimer);
+    if (!items.length) {
+      const owner = document.body.classList.contains("owner");
+      list.append(el("div", "empty", owner
+        ? "Nu urmărești nicio pereche încă. Adaugă una mai sus (ex. EUR/RON) sau rulează în terminal: python -m app.cli backfill-fx --pair EUR/RON"
+        : "Se încarcă cursurile. Serverul tocmai a pornit, durează câteva secunde."));
+      emptyTimer = setTimeout(load, 5000);
+    }
     fillCurrencies(items);
     loadReceived();
   } catch (e) { toast("Nu pot încărca datele: " + e.message, "error"); }
@@ -480,8 +486,8 @@ function connect() {
     let event; try { event = JSON.parse(message.data); } catch (e) { return; }
     if (event.type === "alert.triggered") {
       const d = event.data;
-      setTimeout(loadReceived, 2500);      // the webhook arrives a moment after the live event
-      toast(`🎯 ${d.asset_name}: a trecut ${d.direction === "below" ? "sub" : "peste"} ${fmt(d.threshold)} (acum ${fmt(d.price)} ${d.quote_currency})`, "alert", 12000);
+      setTimeout(loadReceived, 2500);
+      toast(`${d.asset_name}: a trecut ${d.direction === "below" ? "sub" : "peste"} ${fmt(d.threshold)} (acum ${fmt(d.price)} ${d.quote_currency})`, "alert", 12000);
     }
     scheduleLoad();
   };
@@ -491,6 +497,7 @@ function connect() {
   };
 }
 
+$("#key-create").hidden = !["localhost", "127.0.0.1"].includes(location.hostname);
 applyMode();
 load(); connect();
 setInterval(() => { if (!document.hidden) load(); }, 60000);

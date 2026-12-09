@@ -1,10 +1,8 @@
-"""Pure-logic units: circuit breaker, retry, event bus, API keys, webhook signatures."""
 import asyncio
 import threading
 
 import pytest
 
-from app.errors import ConflictError, UnprocessableError
 from app.events import EventBus, PriceRecorded
 from app.resilience import CircuitBreaker, retry_async
 from app.services import auth

@@ -1,4 +1,7 @@
-"""Security tests: each one demonstrates an attack (or a misconfiguration) and checks that it is blocked."""
+import http.server
+import socket
+import threading
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -13,8 +16,6 @@ BOOTSTRAP_KEY = "phk_" + "k" * 40
 def prod_settings(tmp_path, **overrides):
     return make_settings(tmp_path, environment="production", secret_key=PROD_SECRET, **overrides)
 
-
-# --- first-key bootstrap -------------------------------------------------------------------------------
 
 def test_in_production_nobody_can_create_the_first_key_over_http(tmp_path):
     with TestClient(create_app(prod_settings(tmp_path))) as client:
@@ -32,7 +33,7 @@ def test_bootstrap_key_from_the_environment_works_and_is_stored_hashed(tmp_path)
         with app.state.engine.connect() as connection:
             stored = connection.execute(text("SELECT key_hash, key_prefix FROM api_keys")).all()
         assert len(stored) == 1
-        assert BOOTSTRAP_KEY not in stored[0][0]          # only the keyed hash is stored, never the key
+        assert BOOTSTRAP_KEY not in stored[0][0]
         assert stored[0][1] == BOOTSTRAP_KEY[:8]
 
 
@@ -54,28 +55,18 @@ def test_a_short_bootstrap_key_stops_the_app_from_starting(tmp_path):
             pass
 
 
-# --- configuration safety ------------------------------------------------------------------------------
-
 @pytest.mark.parametrize("secret", ["change-me-in-.env", "short"])
 def test_production_refuses_a_weak_secret_key(tmp_path, secret):
     with pytest.raises(RuntimeError, match="SECRET_KEY"):
         create_app(make_settings(tmp_path, environment="production", secret_key=secret))
 
 
-# --- SSRF: webhook URLs must not reach internal addresses -------------------------------------------------
 
-import http.server
-import socket
-import threading
-
-
-
-PUBLIC_IP = "93.184.216.34"          # a public address; an IP literal needs no DNS lookup, so the test is offline
+PUBLIC_IP = "93.184.216.34"
 
 
 @pytest.fixture
 def strict_client(tmp_path):
-    """Development settings, but with the SSRF protection ON (the default for real use)."""
     app = create_app(make_settings(tmp_path, webhook_allow_private_targets=False))
     with TestClient(app) as test_client:
         key = test_client.post("/auth/keys", json={"name": "t"}).json()["key"]
@@ -85,9 +76,9 @@ def strict_client(tmp_path):
 
 INTERNAL_URLS = [
     "http://127.0.0.1:8000/hook",
-    "http://[::ffff:127.0.0.1]/hook",          # IPv4 loopback disguised as IPv6
-    "http://169.254.169.254/latest/meta-data/",  # cloud metadata service (steals cloud credentials)
-    "http://2130706433/hook",                  # 127.0.0.1 written as one decimal number
+    "http://[::ffff:127.0.0.1]/hook",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://2130706433/hook",
 ]
 
 
@@ -119,7 +110,6 @@ def test_if_a_name_resolves_to_both_public_and_private_addresses_it_is_rejected(
 
 
 def test_dns_rebinding_is_stopped_at_delivery_time(strict_client, monkeypatch, receiver):
-    """The attacker registers a harmless name, then repoints its DNS record at an internal address."""
     public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (PUBLIC_IP, 443))]
     internal = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
     monkeypatch.setattr("app.netsafety.socket.getaddrinfo", lambda *a, **k: public)
@@ -139,12 +129,10 @@ def test_production_requires_https_for_webhooks(tmp_path):
 
 
 def test_local_targets_are_allowed_only_when_explicitly_enabled(client, auth, receiver):
-    """tests/conftest.py enables it, as a developer would in .env to test against a local receiver."""
     assert client.post("/api/v1/webhooks", json={"url": receiver.url}, headers=auth).status_code == 201
 
 
 def test_redirects_are_not_followed(tmp_path, receiver):
-    """A public server could answer 302 -> http://internal/...; following it would bypass the check above."""
     class Redirector(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             self.rfile.read(int(self.headers.get("Content-Length", 0)))

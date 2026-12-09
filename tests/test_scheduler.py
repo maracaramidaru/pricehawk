@@ -19,8 +19,8 @@ class FakeSource:
     def __init__(self, prices=None, fail=False):
         self.prices, self.fail, self.calls = list(prices or []), fail, []
 
-    async def fetch(self, ref, last_price):
-        self.calls.append((ref, last_price))
+    async def fetch(self, ref):
+        self.calls.append(ref)
         if self.fail:
             raise SourceError("upstream down")
         return Quote(price=self.prices.pop(0), as_of=datetime(2020, 5, 1) + timedelta(minutes=len(self.calls)))
@@ -47,14 +47,14 @@ def test_due_assets_are_polled_then_wait_for_their_refresh_interval(engine, db, 
     scheduler = build(engine, source, make_settings(tmp_path), clock)
 
     assert asyncio.run(scheduler.tick()) == 1
-    assert source.calls == [("EUR/RON", None)]
+    assert source.calls == ["EUR/RON"]
     db.expire_all()
     assert db.get(Asset, asset.id).next_poll_at == clock.now + timedelta(seconds=30)
     assert asyncio.run(scheduler.tick()) == 0
 
     clock.now += timedelta(seconds=31)
     assert asyncio.run(scheduler.tick()) == 1
-    assert source.calls[1] == ("EUR/RON", 101.0)
+    assert source.calls == ["EUR/RON", "EUR/RON"]
     prices = [p.price for p in db.query(PricePoint).filter_by(asset_id=asset.id).order_by(PricePoint.recorded_at)]
     assert prices == [101.0, 102.0]
     assert scheduler.polled_total == 2 and scheduler.last_tick_at == clock.now
@@ -96,11 +96,10 @@ def test_unknown_source_is_a_logged_failure_not_a_crash(engine, db, tmp_path):
     make_asset(db, source_ref="EUR/RON")
     scheduler = Scheduler(make_session_factory(engine), SourceRegistry({}), EventBus(), make_settings(tmp_path), Clock())
     assert asyncio.run(scheduler.tick()) == 1
-    assert "no price source" in db.query(ErrorLog).one().error_message
+    assert "no rate source" in db.query(ErrorLog).one().error_message
 
 
 def test_scheduler_runs_inside_the_app_and_stores_a_rate_from_the_api(tmp_path):
-    """End to end: lifespan starts the background task, the real source talks to a fake Frankfurter, the rate is stored."""
     def frankfurter(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v2/rate/EUR/RON"
         return httpx.Response(200, json={"date": "2026-12-04", "base": "EUR", "quote": "RON", "rate": 5.0873})
@@ -123,14 +122,13 @@ class ScriptedSource:
     def __init__(self, prices):
         self.prices = list(prices)
 
-    async def fetch(self, ref, last_price):
+    async def fetch(self, ref):
         if not self.prices:
             raise SourceError("script exhausted")
         return Quote(price=self.prices.pop(0), as_of=utcnow())
 
 
 def test_scheduler_prices_flow_through_alerts_and_live_events(tmp_path):
-    """Scripted prices 100, 100, 80, 70 with an alert 'below 90': it must fire exactly once, at 80 (the crossing)."""
     app = create_app(
         make_settings(tmp_path, scheduler_enabled=True, scheduler_tick_seconds=0.05),
         sources=SourceRegistry({"frankfurter": ScriptedSource([100, 100, 80, 70])}),

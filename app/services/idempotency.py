@@ -1,4 +1,3 @@
-"""Idempotency-Key support: a retried POST (timeout, double click) returns the first result instead of repeating the work."""
 import hashlib
 
 from sqlalchemy import select

@@ -1,8 +1,15 @@
-"""Pydantic v2 models = the API contract. Input is validated strictly; output timestamps are always ISO-8601 UTC ('...Z')."""
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    field_validator,
+    model_validator,
+)
 
 from app.errors import UnprocessableError
 from app.sources import parse_fx_ref
@@ -47,7 +54,8 @@ class AssetCreate(BaseModel):
 
     @model_validator(mode="after")
     def _defaults(self):
-        self.refresh_seconds = self.refresh_seconds or 3600      # rates are published once a day; hourly is plenty
+        # rates come once a day, hourly is enough
+        self.refresh_seconds = self.refresh_seconds or 3600
         return self
 
 
@@ -85,23 +93,6 @@ class PricePointOut(ORM):
 
 class PricePage(Page):
     items: list[PricePointOut]
-
-
-class TriggeredAlertOut(BaseModel):
-    rule_id: int
-    direction: Direction
-    threshold: float
-
-
-class ImportErrorOut(BaseModel):
-    line: int
-    error: str
-
-
-class ImportResultOut(BaseModel):
-    imported: int
-    skipped_duplicates: int
-    errors: list[ImportErrorOut]
 
 
 class AlertCreate(BaseModel):

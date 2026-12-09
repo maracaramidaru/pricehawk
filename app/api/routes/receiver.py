@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Request, Response
 
-from app.api.deps import AppSettings, DB
+from app.api.deps import DB, AppSettings
 from app.schemas import ReceivedEventOut
 from app.services import receiver
 

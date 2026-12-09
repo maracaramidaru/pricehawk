@@ -1,15 +1,13 @@
 # RateHawk
 
-A small service that follows real exchange rates (EUR/RON, USD/RON, ...): it shows today's rate and a year of history,
-converts amounts, says whether today's rate is high or low compared with the last three months, and can tell other
-systems when a rate crosses a line, with signed webhooks. (The repository is still called `pricehawk`: the
-project started as a price tracker and became an exchange-rate service. The first version is tagged `v1-price-tracker`.)
+RateHawk shows real exchange rates (EUR/RON, USD/RON, ...) with a year of history, a currency converter and a bar that
+says whether today's rate is high or low compared with the last 90 days. It can also call a URL, with a signed webhook,
+when a rate crosses a threshold.
 
 **Live demo:** https://pricehawk-demo.onrender.com/ · API docs: https://pricehawk-demo.onrender.com/docs
 
-> The demo runs on a free plan. It goes to sleep after ~15 minutes without visitors, so the first load can take about a
-> minute. Data is reset when it restarts and reloaded from [Frankfurter](https://frankfurter.dev), which is where every
-> rate in the project comes from.
+The demo runs on a free plan: it sleeps after about 15 minutes without visitors, so the first load can take a minute, and
+its data is reloaded from [Frankfurter](https://frankfurter.dev) (the source of every rate) when it restarts.
 
 This is a portfolio project, built with AI assistance (Claude).
 
@@ -131,12 +129,16 @@ Things I know about and have not done:
   expiry or scopes. A visitor's personal threshold lives only in their browser: it is not synced between devices and
   nothing is sent while the page is closed (rates are daily, so it checks the stored days when the page is opened).
   Server-side alerts and webhooks are for the owner and for other systems, not for visitors.
-- **`overview` reads the whole rate history.** With synthetic data it took about 10 ms for 10k rows and about 490 ms
-  for 500k rows on my test machine. Fetching the latest two rates through the index would be much cheaper; I measured
-  that but have not changed the code yet.
+- **`overview` reads the whole rate history.** Fine for a few pairs. Reading only the latest two rates through the index
+  would be cheaper; I have not changed it.
 - **Rates are floats.** Fine for tracking; money in an accounting system should use `Decimal` or integer cents.
 - **Webhook secrets are stored in plain text** in the database (HMAC needs the secret), unlike API keys.
-- **Behind a proxy**, the rate limiter sees one client address; trusting `X-Forwarded-For` safely needs a known proxy.
+- **The rate limiter counts per client address.** Behind a proxy all visitors share one bucket; trusting `X-Forwarded-For`
+  safely needs a known proxy.
+- **DNS rebinding window.** A webhook address is checked right before delivery, but the HTTP client resolves the name again
+  when it connects. Connecting to the checked IP would close that gap.
 - **The free demo** sleeps and resets, as described at the top.
 
 Exchange rates: [Frankfurter](https://frankfurter.dev).
+
+The repository is called `pricehawk` because the project started as a price tracker; that first version is tagged `v1-price-tracker`.

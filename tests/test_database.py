@@ -1,11 +1,10 @@
-"""The database enforces integrity by itself - Python validation is a convenience, not the only defence."""
 from datetime import datetime
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.models import AlertRule, Asset, PricePoint
+from app.models import Asset, PricePoint
 from tests.conftest import make_asset
 
 
@@ -48,5 +47,3 @@ def test_latest_price_lookup_uses_an_index_not_a_table_scan(db, asset):
     )
     assert "USING" in plan and "INDEX" in plan.upper()
     assert "SCAN price_history" not in plan
-
-

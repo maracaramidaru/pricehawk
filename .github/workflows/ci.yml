@@ -18,13 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Run the test suite inside the image
+      - name: Tests in the image
         run: |
           docker build --target test -t pricehawk-test .
           docker run --rm pricehawk-test
-      - name: Build the runtime image
+      - name: Build the image
         run: docker build -t pricehawk .
-      - name: Start the container and wait until it reports healthy
+      - name: Start the container
         run: |
           docker run -d --name pricehawk --health-interval=2s -p 8000:8000 pricehawk
           for i in $(seq 1 30); do
@@ -34,6 +34,6 @@ jobs:
           docker inspect --format 'health: {{.State.Health.Status}}' pricehawk
           test "$(docker inspect --format '{{.State.Health.Status}}' pricehawk)" = "healthy"
           curl -sf http://localhost:8000/health
-      - name: Container logs (on failure)
+      - name: Logs on failure
         if: failure()
         run: docker logs pricehawk
