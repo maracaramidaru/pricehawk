@@ -14,6 +14,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
+from app.errors import ConflictError
 from app.events import EventBus
 from app.models import Asset, PricePoint
 from app.services import diagnostics, prices
@@ -58,7 +59,7 @@ class Scheduler:
 
     def _select_due(self, now: datetime) -> list[tuple[int, str, str | None]]:
         with self._session_factory() as db:
-            query = select(Asset).where(Asset.source != "manual", or_(Asset.next_poll_at.is_(None), Asset.next_poll_at <= now))
+            query = select(Asset).where(or_(Asset.next_poll_at.is_(None), Asset.next_poll_at <= now))
             return [(a.id, a.source, a.source_ref) for a in db.scalars(query)]
 
     async def _poll_one(self, asset_id: int, source_name: str, ref: str | None, now: datetime) -> None:
@@ -80,11 +81,17 @@ class Scheduler:
             asset = db.get(Asset, asset_id)
             if asset is None:
                 return
-            result = prices.record_price(db, asset, price, as_of)
+            try:
+                result = prices.record_price(db, asset, price, as_of)
+            except ConflictError:
+                # The source gave a value for a moment we already have (a daily rate asked for twice, or the
+                # weekend's repeat of Friday's rate). That is "nothing new", not a failure.
+                result = None
             asset.failure_count = 0
             asset.next_poll_at = now + timedelta(seconds=asset.refresh_seconds or 60)
             db.commit()
-            prices.publish(self._bus, result)
+            if result is not None:
+                prices.publish(self._bus, result)
 
     def _record_failure(self, asset_id: int, exc: Exception, now: datetime) -> None:
         with self._session_factory() as db:

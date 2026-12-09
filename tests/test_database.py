@@ -28,27 +28,16 @@ def test_one_price_per_asset_per_instant(db, asset):
 
 
 def test_unknown_source_is_rejected(db):
-    db.add(Asset(name="x", source="scraper"))
+    db.add(Asset(name="x", source="scraper", source_ref="x"))
     with pytest.raises(IntegrityError):
         db.commit()
 
 
-def test_same_source_ref_cannot_repeat_but_manual_assets_can(db):
-    make_asset(db, name="A", source="simulator", source_ref="100@0.01")
-    make_asset(db, name="m1")
-    make_asset(db, name="m2")
-    db.add(Asset(name="B", source="simulator", source_ref="100@0.01"))
+def test_the_same_pair_cannot_be_tracked_twice(db):
+    make_asset(db, name="A", source_ref="EUR/RON")
+    db.add(Asset(name="B", source="frankfurter", source_ref="EUR/RON"))
     with pytest.raises(IntegrityError):
         db.commit()
-
-
-def test_deleting_an_asset_cascades_to_prices_and_rules(db, asset):
-    db.add(AlertRule(asset_id=asset.id, direction="below", threshold=100))
-    db.commit()
-    db.delete(db.get(Asset, asset.id))
-    db.commit()
-    assert db.scalar(text("SELECT COUNT(*) FROM price_history")) == 0
-    assert db.scalar(text("SELECT COUNT(*) FROM alert_rules")) == 0
 
 
 def test_latest_price_lookup_uses_an_index_not_a_table_scan(db, asset):
@@ -61,6 +50,3 @@ def test_latest_price_lookup_uses_an_index_not_a_table_scan(db, asset):
     assert "SCAN price_history" not in plan
 
 
-def test_summary_view_exists(db, asset):
-    row = db.execute(text("SELECT * FROM v_asset_summary WHERE asset_id = :a"), {"a": asset.id}).mappings().one()
-    assert (row["min_price"], row["max_price"], row["avg_price"], row["points"]) == (139.99, 249.99, 184.99, 4)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PriceHawk</title>
+<title>RateHawk</title>
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --text:#1b2330; --muted:#697486; --line:#e2e6ee; --accent:#2563eb; --accent-text:#fff;
           --down:#15803d; --down-bg:#e5f6ea; --up:#b91c1c; --up-bg:#fdeaea; --flat:#4b5563; --flat-bg:#eceff3;
@@ -61,6 +61,14 @@
   .history { margin-top:10px; border-top:1px solid var(--line); padding-top:8px; font-size:14px; }
   .history .h { display:flex; justify-content:space-between; padding:2px 0; } .history .h span:first-child { color:var(--muted); }
   .g { color:var(--down); } .r { color:var(--up); }
+  body:not(.owner) .owner-only { display:none !important; }
+  .pos { margin-top:10px; font-size:13px; color:var(--muted); }
+  .bar { position:relative; height:8px; border-radius:999px; background:var(--flat-bg); margin:7px 0 2px; }
+  .bar i { position:absolute; top:-3px; width:4px; height:14px; margin-left:-2px; border-radius:2px; background:var(--accent); }
+  .mine { margin-top:10px; display:flex; gap:6px 8px; flex-wrap:wrap; align-items:center; font-size:14px; }
+  .mine input[type=number] { width:110px; padding:5px 8px; font-size:14px; } .mine select { padding:5px 6px; font-size:13px; }
+  .mine .hit { background:var(--warn-bg); color:var(--warn); padding:3px 10px; border-radius:999px; font-weight:600; }
+  .convert-out { margin-top:10px; } .convert-out .big { font-size:20px; font-weight:700; }
   [hidden] { display:none !important; }
   footer { margin-top:26px; text-align:center; color:var(--muted); font-size:13px; } footer a { color:inherit; }
   @media (max-width:560px) { .top { flex-direction:column; gap:4px; } .price { text-align:left; } }
@@ -69,46 +77,52 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>PriceHawk</h1>
-    <div class="row"><span class="pill" id="live">○ deconectat</span><button class="small" id="key-btn">🔑 Cheie API</button></div>
+    <h1>RateHawk</h1>
+    <div class="row"><span class="pill" id="live">○ deconectat</span><button class="small" id="key-btn" title="Doar pentru proprietarul site-ului">Proprietar</button></div>
   </header>
-  <p class="sub">Urmărește prețuri, primești alerte când trec de un prag și vezi modificările live.</p>
+  <p class="sub">Cursuri valutare reale (sursa: Frankfurter, date publice), actualizate o dată pe zi lucrătoare. Convertești, vezi dacă momentul e bun și îți pui un prag personal.</p>
+
+  <section class="panel" id="convert-panel" hidden>
+    <h2>Convertor</h2>
+    <div class="row">
+      <input id="c-amount" type="number" min="0" step="any" value="100" style="width:120px" aria-label="sumă">
+      <select id="c-from" aria-label="din"></select><span>→</span><select id="c-to" aria-label="în"></select>
+    </div>
+    <div id="c-out" class="convert-out"></div>
+  </section>
 
   <section class="panel" id="key-panel" hidden>
-    <h2>Cheie API</h2>
+    <h2>Proprietar</h2>
+    <p class="hint">Cheia API le permite doar proprietarului să adauge sau să șteargă perechi, să creeze alerte de server și webhook-uri. Vizitatorii nu au nevoie de ea.</p>
     <p class="hint" id="key-info"></p>
     <div class="row">
-      <button class="primary small" id="key-create">Creează cheia mea</button>
+      <button class="primary small" id="key-create" title="Merge doar local, în dezvoltare">Creează cheie (local)</button>
       <input type="password" id="key-input" placeholder="sau lipește o cheie existentă (phk_...)" size="34" autocomplete="off">
       <button class="small" id="key-save">Salvează</button>
       <button class="small danger" id="key-clear" hidden>Șterge din browser</button>
     </div>
   </section>
 
-  <section class="panel">
-    <h2>Adaugă ceva de urmărit</h2>
+  <section class="panel owner-only">
+    <h2>Urmărește o pereche valutară</h2>
     <form id="add-form" class="row">
-      <input id="f-name" placeholder="Nume (ex. Laptop, EUR/RON)" required maxlength="120" size="26">
-      <select id="f-source">
-        <option value="manual">Manual (îți notezi tu prețul)</option>
-        <option value="simulator">Simulat (se actualizează singur)</option>
-      </select>
-      <select id="f-currency"><option>RON</option><option>EUR</option><option>USD</option><option>GBP</option></select>
-      <span id="f-manual" class="row">
-        <input id="f-price" type="number" step="any" min="0" placeholder="preț actual" style="width:120px">
-        <input id="f-url" type="url" placeholder="link (opțional)" size="22">
-      </span>
-      <span id="f-sim" class="row" hidden>
-        <input id="f-start" type="number" step="any" min="0.01" value="100" style="width:90px" title="preț de start">
-        <input id="f-vol" type="number" step="any" min="0.01" max="50" value="1" style="width:80px" title="volatilitate % pe pas">
-        <input id="f-refresh" type="number" min="1" max="86400" value="30" style="width:80px" title="secunde între actualizări">
-      </span>
+      <input id="f-pair" placeholder="EUR/RON" required pattern="[A-Za-z]{3}/[A-Za-z]{3}" maxlength="7" size="10" list="pairs" autocomplete="off">
+      <datalist id="pairs"><option value="EUR/RON"><option value="USD/RON"><option value="GBP/RON"><option value="CHF/RON"><option value="EUR/USD"></datalist>
+      <input id="f-refresh" type="number" min="60" max="86400" value="3600" style="width:90px" title="secunde între verificări">
       <button class="primary" type="submit" id="add-btn">Adaugă</button>
     </form>
-    <p class="hint" id="f-hint">Manual: tu scrii prețul când te uiți pe site; aplicația păstrează istoricul și te anunță de scăderi sau creșteri.</p>
+    <p class="hint" id="f-hint">Cursul vine de la Frankfurter (date publice, de obicei BCE) și se publică o dată pe zi lucrătoare. Perechea EUR/RON înseamnă: cât costă un euro, în lei.</p>
   </section>
 
   <div id="list"></div>
+
+  <section class="panel owner-only" id="received-panel">
+    <h2>Pentru dezvoltatori: alerte primite prin webhook</h2>
+    <p class="hint">Când o alertă se declanșează, aplicația trimite un webhook semnat (HMAC-SHA256) către propria adresă <code>/hooks/receive</code>, care verifică semnătura și păstrează evenimentul. Doar cererile cu semnătură validă apar aici.</p>
+    <div class="row"><button class="small" id="test-hook">Trimite un eveniment de test</button></div>
+    <div id="received"></div>
+  </section>
+
   <footer><a href="/docs">Documentația API</a> · <a href="/metrics">metrici</a> · <a href="/health">stare</a></footer>
 </div>
 <div id="toasts"></div>
@@ -159,7 +173,14 @@ async function http(path, { method = "GET", body, auth = false, headers = {}, te
   return data;
 }
 
+function applyMode() {
+  const owner = !!keyStore.get();
+  document.body.classList.toggle("owner", owner);
+  if (owner) loadReceived();
+}
+
 function showKeyPanel(message) {
+  applyMode();
   $("#key-panel").hidden = false;
   $("#key-info").textContent = message || (keyStore.get() ? "Cheia ta este salvată în acest browser." : "Nu ai o cheie salvată.");
   $("#key-clear").hidden = !keyStore.get();
@@ -179,29 +200,13 @@ $("#key-save").addEventListener("click", () => {
 });
 $("#key-clear").addEventListener("click", () => { keyStore.clear(); showKeyPanel("Cheia a fost ștearsă din acest browser."); });
 
-$("#f-source").addEventListener("change", () => {
-  const sim = $("#f-source").value === "simulator";
-  $("#f-manual").hidden = sim; $("#f-sim").hidden = !sim;
-  $("#f-hint").textContent = sim
-    ? "Simulat: un model de piață intern generează un preț nou la fiecare interval (preț de start · volatilitate % · secunde). Nu sunt date reale."
-    : "Manual: tu scrii prețul când te uiți pe site; aplicația păstrează istoricul și te anunță de scăderi sau creșteri.";
-});
 $("#add-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const sim = $("#f-source").value === "simulator";
-  const body = { name: $("#f-name").value.trim(), source: sim ? "simulator" : "manual", quote_currency: $("#f-currency").value };
-  if (sim) {
-    body.source_ref = `${parseFloat($("#f-start").value)}@${(parseFloat($("#f-vol").value) / 100).toFixed(4).replace(/0+$/, "")}`;
-    body.refresh_seconds = parseInt($("#f-refresh").value, 10);
-  } else {
-    if ($("#f-price").value) body.initial_price = parseFloat($("#f-price").value);
-    if ($("#f-url").value.trim()) body.url = $("#f-url").value.trim();
-  }
+  const body = { pair: $("#f-pair").value.trim().toUpperCase(), refresh_seconds: parseInt($("#f-refresh").value, 10) };
   $("#add-btn").disabled = true;
   try {
-    await http("/assets", { method: "POST", body, auth: true });
-    $("#add-form").reset(); $("#f-source").dispatchEvent(new Event("change"));
-    toast("Adăugat", "ok"); await load();
+    await http("/assets", { method: "POST", body, auth: true, headers: { "Idempotency-Key": crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random() } });
+    $("#add-form").reset(); toast("Adăugat", "ok"); await load();
   } catch (e) { toast(e.message, "error"); } finally { $("#add-btn").disabled = false; }
 });
 
@@ -216,6 +221,50 @@ function sparkline(svg, points) {
   svg.append(line);
 }
 
+const MINE = "ratehawk_thresholds";
+const mine = {
+  all() { try { return JSON.parse(localStorage.getItem(MINE) || "{}"); } catch (e) { return {}; } },
+  save(value) { try { localStorage.setItem(MINE, JSON.stringify(value)); } catch (e) { } },
+};
+
+// The visitor's own threshold. Rates are published once a day, so instead of waiting on the page we look at the days
+// stored since the threshold was set: "since your last visit, the rate crossed your line on <day>".
+async function checkMine(refs) {
+  const rule = mine.all()[refs.name.textContent];
+  refs.mineClear.hidden = !rule; refs.mineBtn.textContent = rule ? "Schimbă pragul" : "Salvează pragul";
+  refs.mineStatus.replaceChildren(); refs.mineStatus.className = "hint";
+  if (!rule) return;
+  const label = `${rule.direction === "above" ? "peste" : "sub"} ${fmt(rule.threshold)}`;
+  try {
+    const page = await http(`/assets/${refs.id}/prices?limit=400`);          // newest first
+    const since = parseUtc(rule.since);
+    const crossed = (price) => (rule.direction === "above" ? price >= rule.threshold : price <= rule.threshold);
+    const hit = page.items.filter((p) => parseUtc(p.recorded_at) > since && crossed(p.price)).pop();   // the first day it happened
+    if (hit) {
+      const day = parseUtc(hit.recorded_at).toLocaleDateString("ro-RO", { dateStyle: "medium", timeZone: "UTC" });
+      refs.mineStatus.className = "hit"; refs.mineStatus.textContent = `🎯 Pragul tău (${label}) a fost trecut pe ${day}: ${fmt(hit.price)}`;
+      if (!rule.notified) {
+        const all = mine.all(); if (all[refs.name.textContent]) { all[refs.name.textContent].notified = true; mine.save(all); }
+        toast(`🎯 ${refs.name.textContent}: pragul tău (${label}) a fost trecut`, "alert", 12000);
+        try { if ("Notification" in window && Notification.permission === "granted") new Notification("RateHawk", { body: `${refs.name.textContent} a trecut pragul tău (${label}).` }); } catch (e) { }
+      }
+    } else {
+      const now = refs.item && refs.item.current_price;
+      refs.mineStatus.textContent = `Pragul tău: ${label}.` + (now != null ? ` Cursul de azi: ${fmt(now)}${crossed(now) ? " (e deja îndeplinit)" : ""}.` : "");
+    }
+  } catch (e) { refs.mineStatus.textContent = ""; }
+}
+
+async function loadPosition(refs, item) {
+  try {
+    const p = await http(`/assets/${item.id}/position?days=90`);
+    if (p.rate === null || p.share_lower === null || p.days_available < 10) { refs.posText.textContent = "Prea puțin istoric pentru comparație."; refs.bar.hidden = true; return; }
+    refs.bar.hidden = false;
+    refs.posText.textContent = `Cursul de azi e mai mare decât în ${Math.round(p.share_lower * 100)}% din ultimele ${p.window_days} de zile (min ${fmt(p.lowest)}, max ${fmt(p.highest)}). Nu e sfat financiar.`;
+    refs.marker.style.left = `${Math.max(0, Math.min(100, (p.rate - p.lowest) / ((p.highest - p.lowest) || 1) * 100))}%`;
+  } catch (e) { refs.posText.textContent = ""; refs.bar.hidden = true; }
+}
+
 function createCard(item) {
   const card = el("div", "card"), refs = { id: item.id };
   const top = el("div", "top");
@@ -226,31 +275,39 @@ function createCard(item) {
   const mid = el("div", "mid"); refs.badges = el("div", "badges");
   refs.spark = document.createElementNS("http://www.w3.org/2000/svg", "svg"); refs.spark.setAttribute("class", "spark");
   refs.spark.setAttribute("viewBox", "0 0 130 34"); mid.append(refs.badges, refs.spark);
-  refs.meta = el("div", "meta"); refs.rules = el("div", "rules");
+  refs.meta = el("div", "meta"); refs.rules = el("div", "rules owner-only");
+  refs.pos = el("div", "pos"); refs.posText = el("div"); refs.bar = el("div", "bar"); refs.marker = document.createElement("i");
+  refs.bar.append(refs.marker); refs.pos.append(refs.posText, refs.bar);
+
+  // personal threshold: lives in this browser only (no accounts), checked against the stored history at every visit
+  refs.mine = el("div", "mine");
+  refs.mineDir = el("select"); refs.mineDir.append(new Option("anunță-mă peste", "above"), new Option("anunță-mă sub", "below"));
+  refs.mineThr = el("input"); refs.mineThr.type = "number"; refs.mineThr.step = "any"; refs.mineThr.min = "0"; refs.mineThr.placeholder = "prag";
+  refs.mineBtn = el("button", "small", "Salvează pragul"); refs.mineClear = el("button", "small", "Șterge pragul"); refs.mineClear.hidden = true;
+  refs.mineStatus = el("span", "hint");
+  refs.mine.append(refs.mineDir, refs.mineThr, refs.mineBtn, refs.mineClear, refs.mineStatus);
 
   const actions = el("div", "actions");
-  refs.priceInput = el("input"); refs.priceInput.type = "number"; refs.priceInput.step = "any"; refs.priceInput.min = "0"; refs.priceInput.placeholder = "preț nou";
-  refs.priceBtn = el("button", "small primary", "Salvează preț");
   refs.dir = el("select"); refs.dir.append(new Option("alertă sub", "below"), new Option("alertă peste", "above"));
   refs.thr = el("input"); refs.thr.type = "number"; refs.thr.step = "any"; refs.thr.min = "0"; refs.thr.placeholder = "prag";
-  refs.alertBtn = el("button", "small", "+ Alertă");
+  refs.alertBtn = el("button", "small", "+ Alertă de server");
   refs.histBtn = el("button", "small", "Istoric"); refs.csvBtn = el("button", "small", "CSV"); refs.delBtn = el("button", "small danger", "Șterge");
-  actions.append(refs.priceInput, refs.priceBtn, el("span", "grow"), refs.dir, refs.thr, refs.alertBtn, refs.histBtn, refs.csvBtn, refs.delBtn);
+  [refs.dir, refs.thr, refs.alertBtn, refs.delBtn].forEach((node) => node.classList.add("owner-only"));
+  actions.append(el("span", "grow"), refs.dir, refs.thr, refs.alertBtn, refs.histBtn, refs.csvBtn, refs.delBtn);
   refs.history = el("div", "history"); refs.history.hidden = true;
-  card.append(top, mid, refs.meta, refs.rules, actions, refs.history);
+  card.append(top, mid, refs.pos, refs.meta, refs.rules, refs.mine, actions, refs.history);
 
-  refs.priceBtn.addEventListener("click", async () => {
-    const value = parseFloat(refs.priceInput.value);
-    if (!(value > 0)) { toast("Introdu un preț mai mare ca 0.", "error"); return; }
-    refs.priceBtn.disabled = true;
-    try {
-      const key = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
-      const r = await http(`/assets/${refs.id}/prices`, { method: "POST", body: { price: value }, auth: true, headers: { "Idempotency-Key": key } });
-      refs.priceInput.value = "";
-      toast(r.change === null ? "Primul preț a fost salvat." : `Salvat: ${r.change >= 0 ? "▲ +" : "▼ "}${fmt(r.change)} (${fmt(r.change_percent, 2)}%)`, "ok");
-      await load();
-    } catch (e) { toast(e.message, "error"); } finally { refs.priceBtn.disabled = false; }
+  refs.mineBtn.addEventListener("click", () => {
+    const threshold = parseFloat(refs.mineThr.value);
+    if (!(threshold > 0)) { toast("Introdu un prag mai mare ca 0.", "error"); return; }
+    const all = mine.all();
+    all[refs.name.textContent] = { direction: refs.mineDir.value, threshold, since: new Date().toISOString(), notified: false };
+    mine.save(all); refs.mineThr.value = "";
+    try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) { }
+    toast("Prag salvat în acest browser. Îl verific la fiecare vizită.", "ok");
+    checkMine(refs);
   });
+  refs.mineClear.addEventListener("click", () => { const all = mine.all(); delete all[refs.name.textContent]; mine.save(all); checkMine(refs); });
   refs.alertBtn.addEventListener("click", async () => {
     const threshold = parseFloat(refs.thr.value);
     if (!(threshold > 0)) { toast("Introdu un prag mai mare ca 0.", "error"); return; }
@@ -264,7 +321,7 @@ function createCard(item) {
   refs.csvBtn.addEventListener("click", async () => {
     try {
       const csv = await http(`/assets/${refs.id}/prices`, { headers: { Accept: "text/csv" }, text: true });
-      const a = el("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `pricehawk-${refs.id}.csv`; a.click();
+      const a = el("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `ratehawk-${refs.name.textContent.replace("/", "-")}.csv`; a.click();
     } catch (e) { toast(e.message, "error"); }
   });
   refs.delBtn.addEventListener("click", async () => {
@@ -280,7 +337,7 @@ async function fillHistory(refs) {
   try {
     const page = await http(`/assets/${refs.id}/prices?limit=20`);
     refs.history.replaceChildren();
-    if (!page.items.length) { refs.history.textContent = "Nu există încă prețuri."; return; }
+    if (!page.items.length) { refs.history.textContent = "Nu există încă date."; return; }
     page.items.forEach((p, i) => {
       const older = page.items[i + 1], line = el("div", "h"), value = el("span", "", fmt(p.price));
       if (older && p.price !== older.price) value.append(el("span", p.price < older.price ? "g" : "r", p.price < older.price ? " ▼" : " ▲"));
@@ -296,23 +353,21 @@ function changeBadge(item) {
   if (item.direction === "down") return el("span", "badge down", `▼ −${fmt(Math.abs(item.change))} ${c} (${fmt(Math.abs(item.change_percent), 2)}%)`);
   if (item.direction === "up") return el("span", "badge up", `▲ +${fmt(item.change)} ${c} (${fmt(item.change_percent, 2)}%)`);
   if (item.direction === "same") return el("span", "badge same", "= neschimbat");
-  if (item.direction === "new") return el("span", "badge new", "primul preț");
-  return el("span", "badge none", item.source === "manual" ? "notează primul preț" : "se așteaptă primul preț");
+  if (item.direction === "new") return el("span", "badge new", "primul curs");
+  return el("span", "badge none", "se așteaptă primul curs");
 }
 
 function updateCard(entry, item) {
   const r = entry.refs;
-  const link = item.url ? Object.assign(el("a", "name", item.name), { href: item.url, target: "_blank", rel: "noopener noreferrer" }) : el("span", "name", item.name);
-  r.name.replaceWith(link); r.name = link;
-  r.src.textContent = item.source === "simulator" ? `simulat · la ${item.refresh_seconds}s` : "manual";
-  r.priceInput.hidden = r.priceBtn.hidden = item.source !== "manual";
+  r.name.textContent = item.name;
+  r.src.textContent = "curs real · Frankfurter";
   const previous = r.price.dataset.value;
   r.price.className = item.current_price === null ? "price none" : "price";
-  r.price.textContent = item.current_price === null ? "fără preț" : money(item.current_price, item.quote_currency);
+  r.price.textContent = item.current_price === null ? "fără curs" : money(item.current_price, item.quote_currency);
   r.price.dataset.value = item.current_price ?? "";
   if (previous !== undefined && previous !== "" && String(item.current_price) !== previous) { entry.el.classList.add("flash"); setTimeout(() => entry.el.classList.remove("flash"), 700); }
   r.badges.replaceChildren(changeBadge(item));
-  if (item.is_lowest) r.badges.append(el("span", "badge low", "cel mai mic preț"));
+  if (item.is_lowest) r.badges.append(el("span", "badge low", "cel mai mic curs din istoric"));
   if (item.alerts_met > 0) r.badges.append(el("span", "badge met", `🎯 ${item.alerts_met} alertă îndeplinită`));
   r.meta.replaceChildren(el("span", "", `actualizat ${ago(item.last_price_at)}`), el("span", "", `${item.points} puncte`));
   if (item.points >= 2) r.meta.append(el("span", "", `min ${fmt(item.min_price)}`), el("span", "", `max ${fmt(item.max_price)}`));
@@ -324,6 +379,9 @@ function updateCard(entry, item) {
     x.addEventListener("click", async () => { try { await http(`/alerts/${rule.id}`, { method: "DELETE", auth: true }); await load(); } catch (e) { toast(e.message, "error"); } });
     chip.append(x); r.rules.append(chip);
   });
+  r.item = item;
+  if (r.positionAt !== item.last_price_at) { r.positionAt = item.last_price_at; loadPosition(r, item); }
+  checkMine(r);
   const cached = sparkCache[item.id];
   if (!cached || cached.at !== item.last_price_at) {
     sparkCache[item.id] = { at: item.last_price_at, points: cached ? cached.points : [] };
@@ -331,6 +389,60 @@ function updateCard(entry, item) {
   } else sparkline(r.spark, cached.points);
   if (open.has(item.id) && !r.history.hidden) fillHistory(r);
 }
+
+async function loadReceived() {
+  if (!document.body.classList.contains("owner")) return;
+  try {
+    const items = await http("/received?limit=10"), box = $("#received");
+    box.replaceChildren();
+    if (!items.length) { box.append(el("p", "hint", "Încă nu a fost primit niciun webhook.")); return; }
+    for (const item of items) {
+      const line = el("div", "h");
+      line.append(el("span", "", `${ago(item.created_at)} · ${item.summary}`), el("span", "badge new", "semnătură verificată"));
+      box.append(line);
+    }
+  } catch (e) { /* the panel is optional: the cards above keep working */ }
+}
+$("#test-hook").addEventListener("click", async () => {
+  try {
+    const hooks = await http("/webhooks", { auth: true });
+    const mine = hooks.find((h) => h.url.endsWith("/hooks/receive"));
+    if (!mine) { toast("Webhook-ul propriu nu e înregistrat (lipsește PUBLIC_URL pe server).", "error"); return; }
+    const delivery = await http(`/webhooks/${mine.id}/test`, { method: "POST", auth: true });
+    toast(delivery.success ? "Eveniment de test livrat și verificat." : `Livrare eșuată: ${delivery.error}`, delivery.success ? "ok" : "error");
+    await loadReceived();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+let convertTimer;
+function fillCurrencies(items) {
+  const codes = [...new Set(items.flatMap((i) => i.name.split("/")))].sort();
+  $("#convert-panel").hidden = codes.length < 2;
+  for (const [selector, fallback] of [["#c-from", "EUR"], ["#c-to", "RON"]]) {
+    const select = $(selector), chosen = select.value || fallback;
+    if ([...select.options].map((o) => o.value).join() === codes.join()) continue;
+    select.replaceChildren(...codes.map((c) => new Option(c, c)));
+    select.value = codes.includes(chosen) ? chosen : codes[0];
+  }
+  runConvert();
+}
+function runConvert() {
+  clearTimeout(convertTimer);
+  convertTimer = setTimeout(async () => {
+    const out = $("#c-out"), amount = parseFloat($("#c-amount").value), from = $("#c-from").value, to = $("#c-to").value;
+    if (!(amount > 0) || !from || !to) { out.textContent = ""; return; }
+    try {
+      const r = await http(`/convert?from=${from}&to=${to}&amount=${amount}&compare_days=30`);
+      const day = parseUtc(r.as_of).toLocaleDateString("ro-RO", { dateStyle: "medium", timeZone: "UTC" });
+      out.replaceChildren(el("div", "big", `${fmt(r.amount)} ${from} = ${fmt(r.result)} ${to}`), el("div", "hint", `1 ${from} = ${fmt(r.rate)} ${to} (curs din ${day})`));
+      if (r.difference !== null) {
+        const more = r.difference >= 0;
+        out.append(el("div", "", `Acum ${r.compare_days} de zile ai fi primit ${fmt(r.earlier_result)} ${to}. Azi primești cu ${fmt(Math.abs(r.difference))} ${to} ${more ? "mai mult" : "mai puțin"}.`));
+      }
+    } catch (e) { out.textContent = from === to ? "Alege două monede diferite." : "Nu am un curs pentru această pereche."; }
+  }, 250);
+}
+["#c-amount", "#c-from", "#c-to"].forEach((s) => $(s).addEventListener("input", runConvert));
 
 let loading = false, again = false;
 async function load() {
@@ -348,7 +460,9 @@ async function load() {
       updateCard(entry, item);
       if (list.children[index] !== entry.el) list.insertBefore(entry.el, list.children[index] || null);
     });
-    if (!items.length) list.append(el("div", "empty", "Nu urmărești nimic încă. Adaugă ceva mai sus sau rulează în terminal: python -m app.cli seed-demo"));
+    if (!items.length) list.append(el("div", "empty", "Nu urmărești nicio pereche încă. Adaugă una mai sus (ex. EUR/RON) sau rulează în terminal: python -m app.cli backfill-fx --pair EUR/RON"));
+    fillCurrencies(items);
+    loadReceived();
   } catch (e) { toast("Nu pot încărca datele: " + e.message, "error"); }
   finally { loading = false; if (again) { again = false; load(); } }
 }
@@ -366,6 +480,7 @@ function connect() {
     let event; try { event = JSON.parse(message.data); } catch (e) { return; }
     if (event.type === "alert.triggered") {
       const d = event.data;
+      setTimeout(loadReceived, 2500);      // the webhook arrives a moment after the live event
       toast(`🎯 ${d.asset_name}: a trecut ${d.direction === "below" ? "sub" : "peste"} ${fmt(d.threshold)} (acum ${fmt(d.price)} ${d.quote_currency})`, "alert", 12000);
     }
     scheduleLoad();
@@ -376,7 +491,7 @@ function connect() {
   };
 }
 
-showKeyPanel(); $("#key-panel").hidden = !!keyStore.get();
+applyMode();
 load(); connect();
 setInterval(() => { if (!document.hidden) load(); }, 60000);
 </script>

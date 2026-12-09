@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 from app.errors import UnprocessableError
-from app.sources import DEFAULT_SIM_REF, parse_sim_ref
+from app.sources import parse_fx_ref
 from app.timeutil import iso_z, to_utc_naive
 
 UtcDatetime = Annotated[
@@ -33,47 +33,31 @@ class ORM(BaseModel):
 
 
 class AssetCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
-    url: HttpUrlStr | None = None
-    source: Literal["manual", "simulator"] = "manual"
-    source_ref: str | None = Field(default=None, max_length=60)
-    quote_currency: str = Field(default="RON", pattern=r"^[A-Z]{3}$")
+    pair: str = Field(description="Base/quote currency codes, e.g. EUR/RON = the price of one euro in lei")
     refresh_seconds: int | None = Field(default=None, ge=1, le=86_400)
-    initial_price: Price | None = None
 
-    @field_validator("name")
+    @field_validator("pair")
     @classmethod
-    def _strip_name(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("name must not be blank")
+    def _valid_pair(cls, value: str) -> str:
+        try:
+            parse_fx_ref(value)
+        except UnprocessableError as exc:
+            raise ValueError(exc.detail) from None
         return value
 
     @model_validator(mode="after")
-    def _source_rules(self):
-        if self.source == "simulator":
-            self.source_ref = self.source_ref or DEFAULT_SIM_REF
-            try:
-                parse_sim_ref(self.source_ref)
-            except UnprocessableError as exc:
-                raise ValueError(exc.detail) from None
-            self.refresh_seconds = self.refresh_seconds or 30
-        else:
-            if self.source_ref is not None or self.refresh_seconds is not None:
-                raise ValueError("source_ref and refresh_seconds only apply to automatic sources")
+    def _defaults(self):
+        self.refresh_seconds = self.refresh_seconds or 3600      # rates are published once a day; hourly is plenty
         return self
 
 
 class AssetUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=120)
-    url: HttpUrlStr | None = None
     refresh_seconds: int | None = Field(default=None, ge=1, le=86_400)
 
 
 class AssetOut(ORM):
     id: int
     name: str
-    url: str | None
     source: str
     source_ref: str | None
     quote_currency: str
@@ -92,11 +76,6 @@ class AssetPage(Page):
     items: list[AssetOut]
 
 
-class PriceCreate(BaseModel):
-    price: Price
-    recorded_at: UtcDatetime | None = None
-
-
 class PricePointOut(ORM):
     id: int
     asset_id: int
@@ -112,15 +91,6 @@ class TriggeredAlertOut(BaseModel):
     rule_id: int
     direction: Direction
     threshold: float
-
-
-class PriceRecordedOut(BaseModel):
-    price_point: PricePointOut
-    previous_price: float | None
-    change: float | None
-    change_percent: float | None
-    is_latest: bool
-    alerts_triggered: list[TriggeredAlertOut]
 
 
 class ImportErrorOut(BaseModel):
@@ -206,7 +176,6 @@ class ApiKeyCreated(ApiKeyOut):
 class OverviewItem(BaseModel):
     id: int
     name: str
-    url: str | None
     source: str
     quote_currency: str
     refresh_seconds: int | None
@@ -232,27 +201,6 @@ class PriceChangeOut(BaseModel):
     previous_price: float
     difference: float
     change_percent: float | None
-
-
-class VolatilityOut(BaseModel):
-    asset_id: int
-    asset_name: str
-    moves: int
-    ups: int
-    downs: int
-    flat: int
-    avg_abs_change_percent: float | None
-    biggest_rise_percent: float | None
-    biggest_drop_percent: float | None
-
-
-class OhlcOut(BaseModel):
-    bucket: UtcDatetime
-    open: float
-    high: float
-    low: float
-    close: float
-    points: int
 
 
 class MovingAveragePoint(BaseModel):
@@ -301,3 +249,36 @@ class InfoOut(BaseModel):
     sources: list[str]
     websocket_clients: int
     rate_limit_per_minute: int | None
+
+
+class ReceivedEventOut(ORM):
+    id: int
+    delivery_uuid: str
+    event_type: str
+    summary: str
+    created_at: UtcDatetime
+
+
+class PositionOut(BaseModel):
+    asset_id: int
+    rate: float | None
+    as_of: UtcDatetime | None
+    window_days: int
+    days_available: int
+    lowest: float | None
+    highest: float | None
+    share_lower: float | None = Field(description="Share (0-1) of the other days in the window with a LOWER rate than today's")
+
+
+class ConvertOut(BaseModel):
+    base: str
+    quote: str
+    amount: float
+    rate: float
+    as_of: UtcDatetime
+    result: float
+    compare_days: int
+    earlier_rate: float | None
+    earlier_as_of: UtcDatetime | None
+    earlier_result: float | None
+    difference: float | None = Field(description="result minus earlier_result: what waiting (or not) changed")

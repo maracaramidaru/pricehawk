@@ -10,12 +10,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
-from app.api.routes import alerts, analytics, assets, auth, system, webhooks
-from app.cli import seed_demo_session
+from app.api.routes import alerts, analytics, assets, auth, receiver, system, webhooks
+from app.cli import add_fx_demo_alerts, backfill_fx_session
 from app.config import DEFAULT_SECRET, Settings
 from app.db import init_db, make_engine, make_session_factory
 from app.events import AlertTriggered, EventBus, PriceRecorded
 from app.services import auth as auth_service
+from app.services import receiver as receiver_service
 from app.metrics import Metrics
 from app.middleware import ConditionalGetMiddleware, RateLimiter, RateLimitMiddleware, RequestContextMiddleware
 from app.problems import register_handlers
@@ -25,15 +26,26 @@ from app.services.webhooks import WebhookDispatcher
 from app.sources import SourceRegistry, build_sources
 
 DESCRIPTION = """
-Track prices (products you check by hand, or simulated instruments), get **alerts** when a price crosses a threshold,
+Track real **exchange rates** (EUR/RON, USD/RON, ...), get **alerts** when a rate crosses a threshold,
 stream changes over **WebSocket**, receive **signed webhooks**, and explore the history with **SQL analytics**.
 Write endpoints need an `X-API-Key` header; reads are public.
 """
 
 
-def _seed_demo(session_factory) -> None:
-    with session_factory() as db:
-        seed_demo_session(db)
+def _seed_fx_demo(session_factory, settings: Settings) -> None:
+    """Real exchange rates for the public demo. Needs the network, so a failure only costs the demo some data."""
+    log = logging.getLogger("pricehawk")
+    for pair in settings.demo_fx_pair_list:
+        try:
+            with session_factory() as db:
+                backfill_fx_session(db, settings, pair)
+                add_fx_demo_alerts(db, pair)
+        except Exception as exc:                       # a demo must start even when the rates API is down
+            log.warning("could not load exchange-rate history for %s: %s", pair, exc)
+
+
+async def _seed_fx_demo_async(session_factory, settings: Settings) -> None:
+    await asyncio.to_thread(_seed_fx_demo, session_factory, settings)
 
 
 def create_app(
@@ -55,8 +67,12 @@ def create_app(
             with session_factory() as db:
                 if auth_service.ensure_bootstrap_key(db, settings.secret_key, settings.bootstrap_api_key):
                     logging.getLogger("pricehawk").info("bootstrap API key created")
+        fx_task = None
         if settings.demo_mode:
-            await asyncio.to_thread(_seed_demo, session_factory)
+            with session_factory() as db:
+                receiver_service.ensure_receiver_webhook(db, settings)
+            if settings.demo_fx_pair_list:
+                fx_task = asyncio.create_task(_seed_fx_demo_async(session_factory, settings))   # does not delay startup
         if settings.secret_key == DEFAULT_SECRET:
             logging.getLogger('pricehawk').warning('SECRET_KEY is the default value: set your own in .env (API key hashes depend on it)')
         bus.bind_loop(asyncio.get_running_loop())
@@ -82,6 +98,11 @@ def create_app(
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+            if fx_task:
+                fx_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await fx_task
+            await app.state.sources.aclose()
             if http_client is None:
                 await client.aclose()
             bus.bind_loop(None)
@@ -94,7 +115,7 @@ def create_app(
     app.state.bus = bus
     app.state.ws_manager = ws_manager
     app.state.metrics = Metrics()
-    app.state.sources = sources or build_sources()
+    app.state.sources = sources or build_sources(settings)
     app.state.started_at = time.monotonic()
     if settings.rate_limit_enabled:
         app.state.rate_limiter = RateLimiter(settings.rate_limit_per_minute)
@@ -108,6 +129,6 @@ def create_app(
                            expose_headers=["Link", "X-Total-Count", "ETag", "X-Request-ID", "Retry-After"])
     app.add_middleware(RequestContextMiddleware)
 
-    for module in (system, auth, assets, alerts, analytics, webhooks):
+    for module in (system, auth, assets, alerts, analytics, webhooks, receiver):
         app.include_router(module.router)
     return app

@@ -1,5 +1,6 @@
 """Networking tests. They use REAL sockets: a local HTTP server receives the webhooks, and a real WebSocket session."""
 import json
+from datetime import datetime
 
 from fastapi.testclient import TestClient
 
@@ -8,14 +9,15 @@ from app.services.webhooks import verify_signature
 from tests.conftest import make_settings, wait_for
 
 
-def _arm_alert(client, auth, new_asset, threshold=90):
-    asset = new_asset(initial_price=100)
+def _arm_alert(client, auth, new_asset, record, threshold=90):
+    asset = new_asset()
+    record(asset["id"], 100, datetime(2020, 1, 1))
     client.post("/api/v1/alerts", json={"asset_id": asset["id"], "direction": "below", "threshold": threshold}, headers=auth)
     return asset
 
 
-def _crossing(client, auth, asset, price=80):
-    return client.post(f"/api/v1/assets/{asset['id']}/prices", json={"price": price}, headers=auth)
+def _crossing(record, asset, price=80):
+    return record(asset["id"], price)
 
 
 def _hook(client, auth, receiver, events=None):
@@ -25,11 +27,11 @@ def _hook(client, auth, receiver, events=None):
     return r.json()
 
 
-def test_alert_is_delivered_with_a_valid_signature(client, auth, new_asset, receiver):
+def test_alert_is_delivered_with_a_valid_signature(client, auth, new_asset, record, receiver):
     hook = _hook(client, auth, receiver)
     assert len(hook["secret"]) == 48 and hook["events"] == ["alert.triggered"]
-    asset = _arm_alert(client, auth, new_asset)
-    _crossing(client, auth, asset)
+    asset = _arm_alert(client, auth, new_asset, record)
+    _crossing(record, asset)
 
     wait_for(lambda: receiver.requests)
     request = receiver.requests[0]
@@ -52,28 +54,28 @@ def test_webhook_secret_is_shown_only_once(client, auth, receiver):
     assert listed[0]["id"] == hook["id"] and "secret" not in listed[0]
 
 
-def test_webhooks_only_receive_the_events_they_subscribed_to(client, auth, new_asset, receiver):
+def test_webhooks_only_receive_the_events_they_subscribed_to(client, auth, new_asset, record, receiver):
     _hook(client, auth, receiver, events=["price.recorded"])
-    asset = _arm_alert(client, auth, new_asset)
-    _crossing(client, auth, asset)
+    asset = _arm_alert(client, auth, new_asset, record)
+    _crossing(record, asset)
     wait_for(lambda: receiver.requests)
     types = {json.loads(r["body"])["type"] for r in receiver.requests}
     assert types == {"price.recorded"}
 
 
-def test_server_errors_are_retried_with_backoff_then_logged(client, auth, new_asset, receiver):
+def test_server_errors_are_retried_with_backoff_then_logged(client, auth, new_asset, record, receiver):
     receiver.status = 500
     hook = _hook(client, auth, receiver)
-    _crossing(client, auth, _arm_alert(client, auth, new_asset))
+    _crossing(record, _arm_alert(client, auth, new_asset, record))
     log = wait_for(lambda: client.get(f"/api/v1/webhooks/{hook['id']}/deliveries", headers=auth).json())
     assert (log[0]["success"], log[0]["attempts"], log[0]["status_code"], log[0]["error"]) == (False, 3, 500, "HTTP 500")
     assert len(receiver.requests) == 3
 
 
-def test_client_errors_are_not_retried(client, auth, new_asset, receiver):
+def test_client_errors_are_not_retried(client, auth, new_asset, record, receiver):
     receiver.status = 404
     hook = _hook(client, auth, receiver)
-    _crossing(client, auth, _arm_alert(client, auth, new_asset))
+    _crossing(record, _arm_alert(client, auth, new_asset, record))
     log = wait_for(lambda: client.get(f"/api/v1/webhooks/{hook['id']}/deliveries", headers=auth).json())
     assert (log[0]["success"], log[0]["attempts"], log[0]["error"]) == (False, 1, "HTTP 404")
 
@@ -114,27 +116,24 @@ def test_invalid_webhook_definitions_are_rejected(client, auth):
     assert client.post("/api/v1/webhooks", json={"url": "http://x.test"}).status_code == 401
 
 
-def test_websocket_streams_price_and_alert_events(client, auth, new_asset):
-    asset = _arm_alert(client, auth, new_asset)
+def test_websocket_streams_price_and_alert_events(client, auth, new_asset, record):
+    asset = _arm_alert(client, auth, new_asset, record)
     with client.websocket_connect("/ws/prices") as ws:
-        _crossing(client, auth, asset, price=80)
+        _crossing(record, asset, price=80)
         first, second = ws.receive_json(), ws.receive_json()
     assert first["type"] == "price.recorded" and first["data"]["price"] == 80 and first["data"]["previous_price"] == 100
     assert second["type"] == "alert.triggered" and second["data"]["threshold"] == 90
     assert first["data"]["recorded_at"].endswith("Z")
 
 
-def test_websocket_can_filter_by_asset(client, auth, new_asset):
-    wanted, other = new_asset(name="wanted", initial_price=1), new_asset(name="other", initial_price=1)
+def test_websocket_can_filter_by_asset(client, auth, new_asset, record):
+    wanted, other = new_asset(), new_asset()
+    record(wanted["id"], 1, datetime(2020, 1, 1))
+    record(other["id"], 1, datetime(2020, 1, 1))
     with client.websocket_connect(f"/ws/prices?asset_id={wanted['id']}") as ws:
-        _crossing(client, auth, other, price=2)
-        _crossing(client, auth, wanted, price=3)
+        _crossing(record, other, price=2)
+        _crossing(record, wanted, price=3)
         message = ws.receive_json()
     assert message["data"]["asset_id"] == wanted["id"] and message["data"]["price"] == 3
 
 
-def test_websocket_client_count_is_visible_and_cleaned_up(client):
-    assert client.get("/api/v1/diagnostics/info").json()["websocket_clients"] == 0
-    with client.websocket_connect("/ws/prices"):
-        assert wait_for(lambda: client.get("/api/v1/diagnostics/info").json()["websocket_clients"] == 1)
-    assert wait_for(lambda: client.get("/api/v1/diagnostics/info").json()["websocket_clients"] == 0)

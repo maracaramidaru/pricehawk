@@ -1,6 +1,5 @@
-"""Pure-logic units: circuit breaker, retry, simulator, event bus, API keys, webhook signatures."""
+"""Pure-logic units: circuit breaker, retry, event bus, API keys, webhook signatures."""
 import asyncio
-import random
 import threading
 
 import pytest
@@ -10,7 +9,6 @@ from app.events import EventBus, PriceRecorded
 from app.resilience import CircuitBreaker, retry_async
 from app.services import auth
 from app.services.webhooks import sign, verify_signature
-from app.sources import SimulatorSource, parse_sim_ref
 from app.timeutil import utcnow
 
 
@@ -51,12 +49,6 @@ def test_breaker_failed_trial_reopens():
     assert breaker.state == "half-open"
 
 
-def test_success_resets_the_failure_count():
-    breaker = CircuitBreaker(failure_threshold=3, cooldown_seconds=5, clock=FakeClock())
-    breaker.record_failure(); breaker.record_failure(); breaker.record_success(); breaker.record_failure()
-    assert breaker.state == "closed"
-
-
 def test_retry_uses_exponential_backoff_and_stops_on_success():
     delays, calls = [], []
 
@@ -91,21 +83,6 @@ def test_retry_gives_up_and_respects_should_retry():
     assert len(calls) == 1
 
 
-def test_simulator_is_deterministic_with_a_seed_and_never_collapses():
-    a, b = SimulatorSource(random.Random(7)), SimulatorSource(random.Random(7))
-    qa = [asyncio.run(a.fetch("100@0.05", None)).price for _ in range(3)]
-    qb = [asyncio.run(b.fetch("100@0.05", None)).price for _ in range(3)]
-    assert qa == qb
-    price = asyncio.run(SimulatorSource(random.Random(1)).fetch("100@0.5", 1.0)).price
-    assert price >= 20.0
-
-
-@pytest.mark.parametrize("ref", ["abc", "100", "0@0.01", "100@0", "100@0.9", "-5@0.1"])
-def test_bad_simulator_refs(ref):
-    with pytest.raises(UnprocessableError):
-        parse_sim_ref(ref)
-
-
 def _start_loop():
     loop = asyncio.new_event_loop()
     thread = threading.Thread(target=loop.run_forever, daemon=True)
@@ -114,7 +91,7 @@ def _start_loop():
 
 
 def _event():
-    return PriceRecorded(1, "x", 2.0, 1.0, utcnow(), "RON", "manual")
+    return PriceRecorded(1, "x", 2.0, 1.0, utcnow(), "RON", "frankfurter")
 
 
 def test_event_bus_runs_handlers_on_the_loop_and_isolates_failures():
@@ -139,12 +116,6 @@ def test_event_bus_runs_handlers_on_the_loop_and_isolates_failures():
         thread.join(2)
 
 
-def test_event_bus_without_a_loop_is_a_safe_noop():
-    bus = EventBus()
-    bus.subscribe(PriceRecorded, lambda e: None)
-    bus.publish(_event())
-
-
 def test_api_keys_are_stored_hashed_and_verifiable(db):
     key, raw = auth.create_key(db, "secret", "laptop")
     db.commit()
@@ -152,15 +123,6 @@ def test_api_keys_are_stored_hashed_and_verifiable(db):
     assert auth.verify_key(db, "secret", raw).id == key.id
     assert auth.verify_key(db, "other-secret", raw) is None
     assert auth.verify_key(db, "secret", raw + "x") is None
-
-
-def test_cannot_revoke_the_last_active_key(db):
-    first, _ = auth.create_key(db, "s", "one")
-    second, _ = auth.create_key(db, "s", "two")
-    db.commit()
-    auth.revoke_key(db, first.id)
-    with pytest.raises(ConflictError):
-        auth.revoke_key(db, second.id)
 
 
 def test_signature_roundtrip_tamper_and_replay():

@@ -4,6 +4,7 @@ import pytest
 
 from app.db import init_db, make_engine, make_session_factory
 from app.models import Asset, PricePoint
+from app.services import prices
 
 SERIES = [189.99, 159.99, 249.99, 139.99]
 
@@ -22,8 +23,9 @@ def db(engine):
         yield session
 
 
-def make_asset(db, name="Test asset", source="manual", source_ref=None, series=None, hour=10):
-    asset = Asset(name=name, source=source, source_ref=source_ref, quote_currency="RON")
+def make_asset(db, name="Test asset", source_ref=None, series=None, hour=10):
+    """A currency pair straight in the database (no network). source_ref defaults to the name so it stays unique."""
+    asset = Asset(name=name, source="frankfurter", source_ref=source_ref or name, quote_currency="RON")
     db.add(asset)
     db.flush()
     for day, price in enumerate(series or [], start=1):
@@ -53,6 +55,7 @@ def make_settings(tmp_path, **overrides) -> Settings:
         database_url=f"sqlite:///{tmp_path / 'api.db'}", secret_key="test-secret", scheduler_enabled=False,
         rate_limit_enabled=False, webhook_backoff_seconds=0.0, webhook_max_attempts=3,
         webhook_allow_private_targets=True,       # the tests' receivers live on 127.0.0.1; test_security turns this off
+        demo_mode=False, demo_fx_pairs="", public_url="",
     )
     values.update(overrides)
     return Settings(_env_file=None, **values)
@@ -76,14 +79,32 @@ def auth(client):
     return {"X-API-Key": response.json()["key"]}
 
 
+PAIRS = ["EUR/RON", "USD/RON", "GBP/RON", "CHF/RON", "EUR/USD", "EUR/GBP", "USD/CHF", "GBP/USD"]
+
+
 @pytest.fixture
 def new_asset(client, auth):
-    def _create(**fields):
-        body = {"name": "Laptop", **fields}
+    """Creates a tracked pair over the API; without arguments each call takes the next pair from PAIRS."""
+    counter = iter(PAIRS)
+
+    def _create(pair=None, **fields):
+        body = {"pair": pair or next(counter), **fields}
         response = client.post("/api/v1/assets", json=body, headers=auth)
         assert response.status_code == 201, response.text
         return response.json()
     return _create
+
+
+@pytest.fixture
+def record(app):
+    """Stores a rate the way the scheduler does (service layer + live events), for tests that need data over time."""
+    def _record(asset_id, price, when=None):
+        with app.state.session_factory() as db:
+            result = prices.record_price(db, db.get(Asset, asset_id), price, when)
+            db.commit()
+        prices.publish(app.state.bus, result)
+        return result
+    return _record
 
 
 class Receiver:

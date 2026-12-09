@@ -14,17 +14,16 @@ class Base(DeclarativeBase):
 
 
 class Asset(Base):
-    """Anything with a price that we track: a product you check by hand, or a simulated instrument."""
+    """A currency pair we track, e.g. EUR/RON (source_ref). The name is the pair itself."""
     __tablename__ = "assets"
     __table_args__ = (
         UniqueConstraint("source", "source_ref", name="uq_asset_source_ref"),
-        CheckConstraint("source IN ('manual','simulator')", name="ck_asset_source"),
+        CheckConstraint("source IN ('frankfurter')", name="ck_asset_source"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
-    url: Mapped[str | None] = mapped_column(String(2048))
-    source: Mapped[str] = mapped_column(String(20), default="manual")
+    source: Mapped[str] = mapped_column(String(20), default="frankfurter")
     source_ref: Mapped[str | None] = mapped_column(String(60))
     quote_currency: Mapped[str] = mapped_column(String(3), default="RON")
     refresh_seconds: Mapped[int | None] = mapped_column(Integer)
@@ -128,4 +127,20 @@ class IdempotencyRecord(Base):
     request_hash: Mapped[str] = mapped_column(String(64))
     status_code: Mapped[int] = mapped_column(Integer)
     response_body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ReceivedEvent(Base):
+    """A webhook this app received from itself (see services/receiver.py). Only requests with a valid signature are kept."""
+    __tablename__ = "received_events"
+    __table_args__ = (
+        UniqueConstraint("delivery_uuid", name="uq_received_delivery"),
+        Index("ix_received_events_created", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    delivery_uuid: Mapped[str] = mapped_column(String(36))
+    event_type: Mapped[str] = mapped_column(String(40))
+    summary: Mapped[str] = mapped_column(String(200))
+    payload: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

@@ -8,7 +8,7 @@ DEFAULT_SECRET = "change-me-in-.env"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    app_name: str = "PriceHawk"
+    app_name: str = "RateHawk"
     version: str = "2.0.0"
     environment: str = "development"
     log_level: str = "INFO"
@@ -20,9 +20,21 @@ class Settings(BaseSettings):
     # shell (e.g. a free hosting plan) gets its first key without exposing an open sign-up endpoint.
     bootstrap_api_key: str | None = None
 
-    # Public demo: fills an empty database with demo assets at every startup (hosting plans with an ephemeral disk
-    # start from an empty database after each restart).
+    # Public demo: at every startup, loads real exchange-rate history for DEMO_FX_PAIRS (hosting plans with an
+    # ephemeral disk start from an empty database after each restart).
     demo_mode: bool = False
+    # Comma-separated currency pairs added (with a year of real history) in demo mode, e.g. "EUR/RON,USD/RON".
+    # Empty = no network access at startup.
+    demo_fx_pairs: str = ""
+
+    # Public address of this service (e.g. https://pricehawk-demo.onrender.com). In demo mode the app registers a webhook
+    # to its own /hooks/receive so the whole alert -> signed webhook -> receiver chain is visible. Empty = not registered.
+    public_url: str = ""
+
+    # Real exchange rates (Frankfurter, no API key). `frankfurter_providers` optionally restricts the data source,
+    # e.g. "ecb"; leave empty for the API's default.
+    frankfurter_base_url: str = "https://api.frankfurter.dev/v2"
+    frankfurter_providers: str = ""
 
     scheduler_enabled: bool = True
     scheduler_tick_seconds: float = 5.0
@@ -43,6 +55,10 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment.strip().lower() == "production"
+
+    @property
+    def demo_fx_pair_list(self) -> list[str]:
+        return [pair.strip().upper() for pair in self.demo_fx_pairs.split(",") if pair.strip()]
 
     @property
     def http_bootstrap_enabled(self) -> bool:
